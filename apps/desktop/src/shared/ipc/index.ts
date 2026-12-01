@@ -10,6 +10,7 @@
  * (both tsconfig projects compile it).
  */
 import { coreChannels } from './core'
+import { chromeChannels } from './chrome'
 import { threadChannels } from './thread'
 import { authChannels } from './auth'
 import { gitChannels } from './git'
@@ -33,6 +34,7 @@ import { modelCatalogChannels } from './model-catalog'
  */
 export const IPC = {
   ...coreChannels,
+  ...chromeChannels,
   ...authChannels,
   ...threadChannels,
   ...gitChannels,
@@ -51,6 +53,7 @@ export const IPC = {
 } as const
 
 export * from './core'
+export * from './chrome'
 export * from './thread'
 export * from './auth'
 export * from './git'

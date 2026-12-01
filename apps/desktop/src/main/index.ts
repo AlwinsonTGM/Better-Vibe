@@ -105,6 +105,7 @@ import { ThreadStatusTracker, type ThreadStatusChange } from './thread-status'
 import { gitFetch, readGitStatus } from './git/status'
 import { GitStatusManager } from './git/status-stream'
 import { chokidarWatchFactory, realClock } from './git/runtime'
+import { registerChromeIpc, trackChromeWindowState } from './chrome-window'
 import { registerGitIpc } from './git/register-ipc'
 import { registerFilesIpc } from './files/register-ipc'
 import { registerSkillsIpc } from './skills/register-ipc'
@@ -787,8 +788,22 @@ function createWindow(): void {
     minHeight: 600,
     show: false,
     backgroundColor: themeBackground(themeState.palette, themeState.resolved),
-    titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
-    ...(process.platform === 'darwin' ? {} : { icon: APP_ICON_PNG }),
+    // FRAMELESS (v2, V1): the OS title bar is gone on every platform and the renderer's
+    // own chrome bar (renderer/src/chrome/) draws the top strip instead — window controls
+    // over IPC (main/chrome-window.ts), drag regions via `-webkit-app-region`. macOS keeps
+    // `hiddenInset`, which hides the title bar but leaves the native traffic lights; our
+    // bar reserves room for them and draws no controls of its own there.
+    ...(process.platform === 'darwin'
+      ? { titleBarStyle: 'hiddenInset' as const }
+      : {
+          frame: false,
+          // `thickFrame` keeps the native WS_THICKFRAME style on a frameless Windows
+          // window, which is what gives it resize borders + aero snap + the DWM shadow.
+          // Without it a `frame: false` window cannot be resized by its edges at all —
+          // the chrome bar draws pixels, not hit targets.
+          thickFrame: true,
+          icon: APP_ICON_PNG,
+        }),
     webPreferences: {
       preload: join(__dirname, '../preload/index.mjs'),
       sandbox: false,
@@ -799,6 +814,10 @@ function createWindow(): void {
       webviewTag: true,
     },
   })
+
+  // The custom chrome bar renders this window's maximize state, so follow every
+  // transition (and push the starting state once the renderer is up).
+  trackChromeWindowState(win)
 
   // Theme-ready is the normal reveal path. If renderer startup fails before its
   // handshake, degrade to a visible diagnostic window instead of staying hidden.
@@ -854,6 +873,7 @@ function registerIpc(deps: MainDeps): void {
   // Feature registrars (conventions.md `registerIpc(deps)` DI): the git and files
   // handler groups are self-contained pass-throughs to their modules, registered
   // next to them.
+  registerChromeIpc()
   registerGitIpc({
     gitStatus,
     // Stacked-action progress (#234) fans out to every window like `gitStatus` above;

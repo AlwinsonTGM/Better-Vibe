@@ -106,6 +106,9 @@ import {
   type SetThemeArgs,
   type SetThemePaletteArgs,
   type ThemeState,
+  type ChromeBranchArgs,
+  type ChromeBranchResult,
+  type ChromeWindowState,
 } from '../shared/ipc'
 
 /**
@@ -134,6 +137,19 @@ const api = {
   setThemePalette: (args: SetThemePaletteArgs): Promise<ThemeState> =>
     ipcRenderer.invoke(IPC.themePalette, args),
   themeReady: (): void => ipcRenderer.send(IPC.themeReady),
+  // Window chrome (v2, V1): with the OS frame gone these three commands are how the
+  // custom bar moves/closes the window, and `windowState` is the maximize state its
+  // control glyph renders from. Send-only (the bar must not wait on a paint) plus one
+  // read + one push for the state.
+  windowMinimize: (): void => ipcRenderer.send(IPC.windowMinimize),
+  windowToggleMaximize: (): void => ipcRenderer.send(IPC.windowToggleMaximize),
+  windowClose: (): void => ipcRenderer.send(IPC.windowClose),
+  getWindowState: (): Promise<ChromeWindowState> => ipcRenderer.invoke(IPC.windowStateGet),
+  onWindowState: subscribe<ChromeWindowState>(IPC.windowState),
+  // The branch chip's read: `readGitBranch(workspaceDir)` in main, which never throws
+  // (a non-repo Workspace resolves `branch: null`, and the chip hides).
+  gitBranch: (args: ChromeBranchArgs): Promise<ChromeBranchResult> =>
+    ipcRenderer.invoke(IPC.workspaceGitBranch, args),
   openWorkspaceDialog: (): Promise<string | null> => ipcRenderer.invoke(IPC.openWorkspaceDialog),
   startThread: (args: StartThreadArgs): Promise<StartThreadResult> =>
     ipcRenderer.invoke(IPC.startThread, args),
