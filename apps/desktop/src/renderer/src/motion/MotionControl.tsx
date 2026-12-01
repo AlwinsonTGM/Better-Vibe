@@ -1,7 +1,14 @@
 import type { JSX } from 'react'
 import { cn } from '../lib/utils'
-import { MOTION_TIER_OPTIONS, motionTierOption, setMotionTier } from './motion-tier'
-import { useEffectiveMotionTier, useMotionTier } from './use-motion'
+// Through the barrel on purpose: the tokens ride along and the stored tier arms itself,
+// so opening Settings is enough to make the guards real without touching main.tsx.
+import {
+  MOTION_TIER_OPTIONS,
+  motionTierOption,
+  setMotionTier,
+  useEffectiveMotionTier,
+  useMotionTier,
+} from './index'
 
 /**
  * Settings > Motion: the Prism motion tier (off | subtle | standard | ultra).
