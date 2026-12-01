@@ -17,7 +17,11 @@ async function establishConversation(page: Page): Promise<{
   // unhoverable — the same reason a narrow-window USER opens it with the toggle
   // (`narrowOpen`) rather than by hovering. Only the narrow test hits this; on a wide
   // window the toggle says "Collapse" and is left alone.
-  const expand = page.getByRole('button', { name: 'Expand sidebar' })
+  // TWO toggles answer to this name while the pre-v2 #113 header still renders:
+  // the header's (live) and the frameless chrome bar's (v2, V1 — disabled until App
+  // passes it a handler). The header comes first in the DOM, so `first()` is the
+  // one that acts; after the legacy header retires, `first()` is the chrome bar's.
+  const expand = page.getByRole('button', { name: 'Expand sidebar' }).first()
   if ((await expand.count()) > 0) await expand.click()
   await page.getByText('seeded-project').hover()
   await page.getByLabel('New thread in seeded-project').click()

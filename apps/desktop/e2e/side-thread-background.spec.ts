@@ -86,7 +86,8 @@ async function establishPrimary(page: Page): Promise<Locator> {
   await composer.fill('Establish a source Message')
   await page.getByLabel('Send message').click()
   await expect(page.getByLabel('Stop turn')).toBeHidden()
-  await expect(page.getByText('Fake fake-session-1')).toHaveCount(2)
+  // Header + sidebar row + the chrome bar's tab for this open Thread (v2, V1).
+  await expect(page.getByText('Fake fake-session-1')).toHaveCount(3)
   return page.getByText(FAKE_REPLY, { exact: true })
 }
 

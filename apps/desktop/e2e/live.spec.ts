@@ -45,7 +45,9 @@ test('live: connect on the fake agent, stream a turn, open the side panel', asyn
     // via an async metadata refresh after the turn, so gating on the header alone
     // raced the screenshot against the row flipping from "New thread (draft)".
     await expect(page.getByLabel('Stop turn')).toBeHidden()
-    await expect(page.getByText('Fake deterministic thread')).toHaveCount(2)
+    // THREE places now carry the agent's title: the conversation header, the sidebar
+    // row, and the chrome bar's tab for this open Thread (v2, V1).
+    await expect(page.getByText('Fake deterministic thread')).toHaveCount(3)
     await expect(page.getByText('now', { exact: true })).toBeVisible()
     await expect(page).toHaveScreenshot('live-conversation.png')
 
@@ -104,7 +106,8 @@ test('live: ask about an agent Message selection in a new Side Thread', async ()
     await composer.fill('Hello fake agent')
     await page.getByLabel('Send message').click()
     await expect(page.getByLabel('Stop turn')).toBeHidden()
-    await expect(page.getByText('Fake deterministic thread')).toHaveCount(2)
+    // Header + sidebar row + the chrome bar's tab (v2, V1).
+    await expect(page.getByText('Fake deterministic thread')).toHaveCount(3)
 
     // Select a stable substring inside one settled agent message. Building the DOM Range here
     // avoids coordinate-sensitive dragging while still crossing the browser's real Selection /
@@ -183,7 +186,8 @@ test('live: ask about an agent Message selection in a new Side Thread', async ()
     await expect(sideComposer).toHaveText('')
     await expect(sideComposer).toBeFocused()
     await expect(page.getByRole('textbox', { name: 'Ask for follow-up changes' })).toBeVisible()
-    await expect(page.getByText('Fake deterministic thread')).toHaveCount(2)
+    // Header + sidebar row + the chrome bar's tab (v2, V1).
+    await expect(page.getByText('Fake deterministic thread')).toHaveCount(3)
     await expect(page.getByLabel('Copy message')).toHaveCount(2)
     await expect(page.getByLabel('Stop turn')).toBeHidden()
 
