@@ -8,6 +8,7 @@ import { Button } from '../ui/button'
 import { IconButton } from '../ui/icon-button'
 import { Environment } from './Environment'
 import { ThemeControl } from './ThemeControl'
+import { PaletteControl } from '../theme/PaletteControl'
 
 /** The selected Workspace's connected agent + its advertised auth, for the Account section. */
 export interface AccountInfo {
@@ -64,6 +65,9 @@ export function SettingsView({
           Light, dark, or follow your OS appearance.
         </p>
         <ThemeControl />
+        {/* Prism palettes: three families × the light/dark above = the six quadrants.
+            Owned by theme/** (T1); this settings section is its only shared-file touch. */}
+        <PaletteControl />
       </section>
       <section className="flex flex-col gap-2">
         <h2 className="text-[13px] font-semibold text-muted-foreground">Environment</h2>

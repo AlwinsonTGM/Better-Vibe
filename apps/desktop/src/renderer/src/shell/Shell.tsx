@@ -184,6 +184,9 @@ export function Shell({
         // The pinned collapse (the toggle on a wide window) is untouched — margin stays 0
         // there, so the width animation still pushes the outlet exactly as it always has.
         style={{ width: hidden ? 0 : width, marginRight: overlay ? -width : 0 }}
+        // The sidebar is one of the shell's two Prism surfaces (theme/prism-surfaces.css):
+        // it takes the fixed 172° key-light wash and its etched outside seam.
+        data-prism-surface="sidebar"
         className={cn(
           'flex flex-none overflow-hidden border-border bg-sidebar transition-[width,margin-right] duration-200',
           hidden ? 'border-r-0' : 'border-r',

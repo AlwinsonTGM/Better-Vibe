@@ -1256,7 +1256,12 @@ export function App(): JSX.Element {
   const isMac = navigator.userAgent.includes('Macintosh')
 
   return (
-    <div className="flex h-screen flex-col bg-background text-foreground">
+    <div
+      className="flex h-screen flex-col bg-background text-foreground"
+      // The app canvas is the surface the Prism key-light wash is painted on
+      // (theme/prism-surfaces.css); it is a no-op until a palette is armed.
+      data-prism-surface="canvas"
+    >
       {/* Window chrome (#113): a draggable top bar. Back/forward walk the nav history
           (nav-history.ts); the top-right layout controls are live. The bar stays
           `-webkit-app-region: drag` so the window moves; every interactive control

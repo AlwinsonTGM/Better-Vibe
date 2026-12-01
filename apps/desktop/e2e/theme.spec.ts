@@ -15,14 +15,16 @@ test('dark theme persists and System follows the OS without overriding explicit 
   const first = await launch(userData)
   try {
     await expect(first.page.locator('html')).toHaveClass(/\bdark\b/)
+    // The canvas colour now comes from the active prism quadrant (T1): dark is Obsidian
+    // Dark's #0e0e11, and the palette defaults to obsidian.
+    await expect(first.page.locator('html')).toHaveAttribute('data-palette', 'obsidian')
     await expect
-      .poll(
-        () =>
-          first.page.evaluate<string>(
-            "getComputedStyle(document.documentElement).getPropertyValue('--background').trim()",
-          ),
+      .poll(() =>
+        first.page.evaluate<string>(
+          "getComputedStyle(document.querySelector('[data-prism-surface=\"canvas\"]')).backgroundColor",
+        ),
       )
-      .toBe('#151524')
+      .toBe('rgb(14, 14, 17)')
 
     await first.page.getByText('Your account').click()
     await first.page.getByRole('menuitem', { name: 'Settings' }).click()

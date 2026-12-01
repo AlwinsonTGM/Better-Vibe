@@ -1,0 +1,177 @@
+/*
+ * Prism surfaces — the app's semantic tokens, remapped onto the Prism palette.
+ *
+ * Prism token values come from ./prism-tokens.css (ported from Obsidian Prism,
+ * GPL-3.0-only, © 2026 RMvdesi). This file is Better-Vibe's own adaptation, written
+ * 2026-12-01: it decides which Prism token each of the app's existing semantic roles
+ * (`--background`, `--card`, `--border`, `--sidebar`, …) reads from, so every surface
+ * that already speaks the app's tokens — sidebar, canvas, composer, cards, popovers,
+ * borders, code blocks — takes on the active quadrant with no component changes.
+ *
+ * Everything here is gated on `:root[data-palette]`, which only palettes.ts writes, so
+ * an app without a palette keeps its original light/dark tokens as a fallback.
+ * Specificities: `:root[data-palette]` (0,2,0) and `:root[data-palette][data-theme]`
+ * (0,3,0) both outrank the `.dark` / `:root` blocks in styles.css (0,1,0).
+ */
+
+:root[data-palette] {
+  /* One radius retunes the whole bevel ramp (donor `--ag-v2-radius`, 6px). */
+  --radius: var(--bv-v2-radius, 9px);
+
+  /* Canvas, surfaces, text. The donor's tonal depth (background < card < popover)
+     is what gives the shells their smoked-glass read. */
+  --background: var(--bv-background);
+  --foreground: var(--bv-foreground);
+  --card: var(--bv-card);
+  --card-foreground: var(--bv-foreground);
+  --popover: var(--bv-cs-popover-bg, var(--bv-surface-1));
+  --popover-foreground: var(--bv-foreground);
+
+  /* Quiet fills: hover/accent washes are translucent in every quadrant, which is
+     what keeps hovers reading as light on glass rather than as a second surface. */
+  --secondary: var(--bv-surface-2);
+  --secondary-foreground: var(--bv-secondary-foreground);
+  --muted: var(--bv-surface-1);
+  --muted-foreground: var(--bv-muted-foreground);
+  --accent: var(--bv-hover-wash);
+  --accent-foreground: var(--bv-foreground);
+
+  /* Actions and state. Prism's primaries are all light enough to carry white text. */
+  --primary: var(--bv-primary);
+  --primary-foreground: var(--bv-primary-foreground);
+  --ring: var(--bv-primary);
+  --destructive: var(--bv-danger);
+  --destructive-foreground: var(--bv-primary-foreground);
+  --success: var(--bv-success);
+  --success-foreground: var(--bv-primary-foreground);
+  --highlight: var(--bv-warning);
+  --highlight-foreground: var(--bv-cs-tonal-0, var(--bv-background));
+
+  /* Alpha borders, not solid lines: the donor's `--border-alpha` (0.115) is the
+     single knob that makes 1px edges read as etched glass at every depth. */
+  --border: var(--bv-border);
+  --input: var(--bv-border-strong);
+  --sidebar: var(--bv-sidebar);
+  --sidebar-foreground: var(--bv-foreground);
+  --sidebar-border: var(--bv-border-subtle);
+
+  /* The prism spectrum replaces the warm flame for brand gradients: a cobalt→iris
+     sweep is the donor's own key-light pairing. */
+  --cta-gradient: linear-gradient(
+    160deg,
+    var(--bv-prism-cobalt, #4c8df6),
+    var(--bv-prism-iris, #9b72cb)
+  );
+  --cta-foreground: var(--bv-primary-foreground);
+  --accent-grad-logo: linear-gradient(
+    160deg,
+    var(--bv-prism-cobalt, #4c8df6),
+    var(--bv-prism-iris, #9b72cb)
+  );
+  --accent-grad-action: linear-gradient(
+    160deg,
+    var(--bv-prism-iris, #9b72cb),
+    var(--bv-prism-cobalt, #4c8df6)
+  );
+  --accent-grad-avatar: linear-gradient(
+    160deg,
+    var(--bv-prism-iris, #9b72cb),
+    var(--bv-prism-coral, #d96570)
+  );
+}
+
+/* Elevation and shadow tone differ by light/dark, so they get their own layers. */
+:root[data-palette][data-theme='dark'] {
+  --shell-paint-from: var(--bv-cs-tonal-2, var(--bv-surface-2));
+  --shell-paint-to: var(--bv-cs-tonal-0, var(--bv-sidebar));
+  --shell-shadow-ambient: rgb(0 0 0 / 0.55);
+  --subtle-edge-shadow: rgb(0 0 0 / 0.35);
+  --cta-shadow: color-mix(in srgb, var(--bv-primary) 38%, transparent);
+}
+
+:root[data-palette][data-theme='light'] {
+  --shell-paint-from: var(--bv-cs-tonal-1, var(--bv-surface-1));
+  --shell-paint-to: var(--bv-cs-tonal-0, var(--bv-sidebar));
+  --shell-shadow-ambient: rgb(15 23 42 / 0.14);
+  --subtle-edge-shadow: rgb(15 23 42 / 0.05);
+  --cta-shadow: color-mix(in srgb, var(--bv-primary) 26%, transparent);
+}
+
+/* ── The shell's two big surfaces take the fixed 172° key light ───────────────
+   Donor `--ag-sheen`: light has one direction (upper-left, 12° off vertical) on
+   every panel. Elements opt in with `data-prism-surface` (see App.tsx / Shell.tsx). */
+[data-prism-surface='canvas'] {
+  background-image: var(--bv-sheen);
+}
+
+[data-prism-surface='sidebar'] {
+  background-image: var(--bv-sheen);
+  /* 1px etched seam on the outside edge, lighter than the border above it. */
+  box-shadow: inset -1px 0 0 var(--bv-border-subtle);
+}
+
+/* ── Smoked-glass primitives ──────────────────────────────────────────────────
+   The donor's surface recipe in three parts: a translucent tint, a 1px alpha
+   border, and a 1px inner specular highlight on the lit (top) edge. Copy the class
+   onto a raised panel; nothing else in the app needs to know how it is built. */
+.bv-glass {
+  background: var(--bv-glass-bg);
+  border: 1px solid var(--bv-border);
+  border-radius: var(--bv-v2-r-md, 8px);
+  box-shadow: var(--bv-elevation-1);
+  backdrop-filter: blur(var(--bv-v2-glass-blur, 20px)) saturate(1.12);
+  -webkit-backdrop-filter: blur(var(--bv-v2-glass-blur, 20px)) saturate(1.12);
+  transition:
+    background-color var(--bv-dur-2, 180ms) var(--bv-ease-standard, ease),
+    border-color var(--bv-dur-2, 180ms) var(--bv-ease-standard, ease);
+}
+
+/* A panel that floats above the canvas (menus, sheets): deeper, wider shadow. */
+.bv-glass--raised {
+  background: var(--bv-cs-popover-bg, var(--bv-popover-bg));
+  box-shadow: var(--bv-elevation-2);
+}
+
+/* Sunken well — inputs and code blocks, i.e. surfaces that receive light. */
+.bv-etched {
+  background: var(--bv-code-bg);
+  box-shadow: var(--bv-sunken-inset);
+  border-radius: var(--bv-v2-r-xs, 4px);
+}
+
+/* The key-light wash alone, for panels that must keep their own background. */
+.bv-sheen {
+  background-image: var(--bv-cs-sheen);
+}
+
+/* ── The prism rim: a hairline spectrum edge ──────────────────────────────────
+   A 1px cobalt→iris line that drifts. It is the only moving part of the theme, so
+   it is the first thing to go when the OS asks for reduced motion (the app already
+   freezes its own shimmer the same way in styles.css). */
+@keyframes bvRimDrift {
+  from {
+    background-position: 0% 50%;
+  }
+  to {
+    background-position: 200% 50%;
+  }
+}
+
+.bv-rim {
+  height: 1px;
+  background-image: linear-gradient(
+    90deg,
+    transparent,
+    var(--bv-prism-cobalt, #4c8df6),
+    var(--bv-prism-iris, #9b72cb),
+    transparent
+  );
+  background-size: 200% 100%;
+  animation: bvRimDrift 14s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bv-rim {
+    animation: none;
+  }
+}

@@ -1,8 +1,9 @@
 # Third-party notices
 
 Better-Vibe is distributed under **GPL-3.0** (see [`LICENSE`](./LICENSE)). It is a
-derivative work of the projects below; their notices are preserved here in full as
-their licences require.
+derivative work of the projects below; their notices are preserved here and, where a
+project ships its own notice files, verbatim under [`docs/licenses/`](./docs/licenses/)
+as its licence requires.
 
 ## 1. vibe-mistro — MIT
 
@@ -44,26 +45,38 @@ MIT is compatible with the GPL-3.0 that governs this combined work.
 ## 2. obsidian-prism — GPL-3.0-only, with NOTICE §7 terms
 
 Visual donor: [obsidian-prism](https://github.com/RMvdesi/obsidian-prism),
-Copyright (C) 2026 RMvdesi, `v1.0.9-beta.2` (contains `GPL-3.0-only`).
-Its theme tokens, shallow-water vial, motion engine and 2D periodic model picker
-are reused directly.
+Copyright (C) 2026 RMvdesi, `v1.0.9-beta.2` @ `bf64fdc` (contains `GPL-3.0-only`).
+Its theme tokens, shallow-water vial, motion engine and 2D periodic model picker are
+reused directly.
 
-**Obligations that follow from its `NOTICE` and must be honoured before any of its
-code ships in a build (T1 onwards):**
+**Its code ships here as of T1**, so its own legal files are carried verbatim in
+[`docs/licenses/obsidian-prism/`](./docs/licenses/obsidian-prism/):
 
-- The whole distributed work stays GPL-3.0 with corresponding source available.
-- Retain its copyright notices, and carry its `NOTICE` + `THIRD_PARTY_NOTICES.md`
-  verbatim (see `_research/obsidian-prism/`) alongside this file once its files are
-  vendored.
-- Mark modified files prominently, with the date of modification.
+- [`NOTICE`](./docs/licenses/obsidian-prism/NOTICE) — the §7 attribution, copyleft and
+  non-endorsement conditions;
+- [`THIRD_PARTY_NOTICES.md`](./docs/licenses/obsidian-prism/THIRD_PARTY_NOTICES.md) —
+  the MIT notices obsidian-prism itself absorbs;
+- [`LICENSE`](./docs/licenses/obsidian-prism/LICENSE) — its GPL-3.0 text;
+- [`MODIFICATIONS.md`](./docs/licenses/obsidian-prism/MODIFICATIONS.md) — which of our
+  files derive from which upstream file, what changed, and the date (2026-12-01).
+
+Obligations honoured by this repository:
+
+- The whole distributed work is GPL-3.0; complete source is this repository.
+- Its copyright notices, `NOTICE` and `THIRD_PARTY_NOTICES.md` are retained verbatim
+  (see the directory above).
+- Modified files are marked in place with the modification date, and the full list is
+  in `docs/licenses/obsidian-prism/MODIFICATIONS.md`.
 - Visible credit to **Obsidian Prism / RMvdesi**
-  (<https://github.com/RMvdesi/obsidian-prism>), including in any About/settings UI.
-- Do not use the names "Obsidian Prism" or "RMvdesi" to endorse or promote this
-  product, and do not present it as an official Obsidian Prism release.
+  (<https://github.com/RMvdesi/obsidian-prism>) is shown in the app under
+  **Settings → Appearance**: *"Palettes adapted from Obsidian Prism by RMvdesi
+  (GPL-3.0-only; modified)."*
+- The names "Obsidian Prism" and "RMvdesi" are used only as attribution: Better-Vibe is
+  not an official Obsidian Prism release and is not endorsed by its author.
 
 obsidian-prism in turn absorbs MIT-licensed components (0DNANCY/agy-claude-style,
 ATtacK030130/antigrative-dashboard, LLYSH-HANNARI/effort-slider, yiheng8023/
-antigravity-chinese); their notices travel with the sections of its code we reuse.
+antigravity-chinese); their notices travel with its `THIRD_PARTY_NOTICES.md` above.
 
 ## 3. Runtime dependencies
 

@@ -3,7 +3,12 @@ import { join } from 'node:path'
 import { isThemePreference, type ThemePreference } from '../../shared/ipc'
 
 export const THEME_FILENAME = 'theme.json'
-export const DEFAULT_THEME_PREFERENCE: ThemePreference = 'light'
+/**
+ * First-launch appearance: dark, so the app opens in Obsidian Prism's flagship
+ * quadrant (obsidian/dark) rather than adapting to the OS. Anyone on a light desktop
+ * gets there with one click on the Theme control, and the choice then persists.
+ */
+export const DEFAULT_THEME_PREFERENCE: ThemePreference = 'dark'
 
 export function themePath(userDataDir: string): string {
   return join(userDataDir, THEME_FILENAME)

@@ -2,6 +2,7 @@ import React from 'react'
 import ReactDOM from 'react-dom/client'
 import { App } from './App'
 import { startThemeSync } from './shell/theme-sync'
+import { startPrismThemeSync } from './theme/prism-theme'
 // Geist (Vercel) — bundled offline via @fontsource-variable, before styles.css so the
 // @font-face rules (and their bundled woff2) are registered when the tokens reference them.
 import '@fontsource-variable/geist'
@@ -13,6 +14,12 @@ async function mountApp(): Promise<void> {
   // The subscription is armed before the read, so a concurrent OS update wins.
   const stopThemeSync = await startThemeSync(window.api)
   window.addEventListener('beforeunload', stopThemeSync, { once: true })
+
+  // Arm the Prism palette on top of that resolved theme: it paints data-palette /
+  // data-theme onto <html> before the first commit, and keeps them current when either
+  // axis (family in localStorage, light/dark from main) changes.
+  const stopPrismThemeSync = startPrismThemeSync(window.localStorage)
+  window.addEventListener('beforeunload', stopPrismThemeSync, { once: true })
 
   ReactDOM.createRoot(document.getElementById('root') as HTMLElement).render(
     <React.StrictMode>

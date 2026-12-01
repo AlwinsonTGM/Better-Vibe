@@ -11,9 +11,12 @@ export function resolveTheme(
 
 /**
  * BrowserWindow paints this colour before and behind the renderer. Keep these
- * literals aligned with the light and dark `--background` tokens in styles.css.
+ * literals aligned with the default Prism quadrant's canvas: Obsidian Dark
+ * (#0e0e11, theme/prism-tokens.css) and its daylight sibling Daylight Crystal
+ * (#f4f7fb). A non-default palette can only differ here in the strip the renderer
+ * does not cover, which is why these two are the only literals main owns.
  */
 export const THEME_BACKGROUND: Record<ResolvedTheme, string> = {
-  light: '#fbfaf8',
-  dark: '#151524',
+  light: '#f4f7fb',
+  dark: '#0e0e11',
 }

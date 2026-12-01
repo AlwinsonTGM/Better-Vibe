@@ -16,13 +16,13 @@ describe('parseThemeFile', () => {
     expect(parseThemeFile('{"preference":"system"}')).toBe('system')
   })
 
-  it('defaults malformed or invalid data to light', () => {
-    expect(DEFAULT_THEME_PREFERENCE).toBe('light')
-    expect(parseThemeFile('not json')).toBe('light')
-    expect(parseThemeFile('null')).toBe('light')
-    expect(parseThemeFile('[]')).toBe('light')
-    expect(parseThemeFile('{"preference":"solarized"}')).toBe('light')
-    expect(parseThemeFile('{}')).toBe('light')
+  it('defaults malformed or invalid data to dark', () => {
+    expect(DEFAULT_THEME_PREFERENCE).toBe('dark')
+    expect(parseThemeFile('not json')).toBe('dark')
+    expect(parseThemeFile('null')).toBe('dark')
+    expect(parseThemeFile('[]')).toBe('dark')
+    expect(parseThemeFile('{"preference":"solarized"}')).toBe('dark')
+    expect(parseThemeFile('{}')).toBe('dark')
   })
 })
 
@@ -38,8 +38,8 @@ describe('ThemePreferenceStore', () => {
     await rm(dir, { recursive: true, force: true })
   })
 
-  it('loads light when no preference is persisted', async () => {
-    expect(await new ThemePreferenceStore(dir).load()).toBe('light')
+  it('loads dark when no preference is persisted', async () => {
+    expect(await new ThemePreferenceStore(dir).load()).toBe('dark')
   })
 
   it('round-trips a preference', async () => {
@@ -49,9 +49,9 @@ describe('ThemePreferenceStore', () => {
     expect(JSON.parse(await readFile(themePath(dir), 'utf8'))).toEqual({ preference: 'dark' })
   })
 
-  it('loads light from a corrupt preference file', async () => {
+  it('loads dark from a corrupt preference file', async () => {
     await writeFile(themePath(dir), '{{{', 'utf8')
-    expect(await new ThemePreferenceStore(dir).load()).toBe('light')
+    expect(await new ThemePreferenceStore(dir).load()).toBe('dark')
   })
 
   it('logs and resolves when persistence fails', async () => {
@@ -87,7 +87,7 @@ describe('ThemePreferenceStore', () => {
     expect(await store.load()).toBe('light')
   })
 
-  it('logs non-missing read failures while still defaulting to light', async () => {
+  it('logs non-missing read failures while still defaulting to dark', async () => {
     const failure = new Error('permission denied')
     const error = vi.spyOn(console, 'error').mockImplementation(() => {})
     const store = new ThemePreferenceStore(dir, {
@@ -95,7 +95,7 @@ describe('ThemePreferenceStore', () => {
       write: () => Promise.resolve(),
     })
 
-    await expect(store.load()).resolves.toBe('light')
+    await expect(store.load()).resolves.toBe('dark')
     expect(error).toHaveBeenCalledWith('[theme] failed to read preference:', failure)
   })
 })
