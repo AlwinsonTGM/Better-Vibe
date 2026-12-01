@@ -41,15 +41,17 @@ export function VialUnavailable({
       aria-label="Context vial unavailable on this machine — no drawing surface"
       title="The vial could not get a drawing surface on this machine, so it shows no water level."
     >
-      {/* The bore: etched, dry, and inset the way the donor's glass wall insets its chamber. */}
-      <div className="bv-etched absolute inset-x-[20%] top-[7%] bottom-[9%] overflow-hidden rounded-full">
+      {/* The bore: etched, dry, and inset the way the donor's glass wall insets its chamber.
+          The inset ring is what keeps it legible on a dark theme, where both the glass tint
+          and the sunken well sit within a few percent of the canvas. */}
+      <div className="bv-etched absolute inset-x-[20%] top-[7%] bottom-[9%] overflow-hidden rounded-full ring-1 ring-inset ring-foreground/10">
         {/* Floor hairline — the tube is empty, so this is the only edge that catches light. */}
-        <div className="absolute inset-x-[12%] bottom-[3%] h-px bg-foreground/25" />
+        <div className="absolute inset-x-[12%] bottom-[3%] h-px bg-foreground/35" />
         {/* One held droplet, the smallest sign the vial is present but not filling. */}
-        <div className="absolute bottom-[7%] left-1/2 h-[3px] w-[3px] -translate-x-1/2 rounded-full bg-foreground/30" />
+        <div className="absolute bottom-[7%] left-1/2 h-[3px] w-[3px] -translate-x-1/2 rounded-full bg-foreground/40" />
       </div>
       {/* The lip: a single specular line so the frame reads as glass, not as a hole. */}
-      <div className="absolute inset-x-[16%] top-[5%] h-px bg-foreground/20" aria-hidden />
+      <div className="absolute inset-x-[16%] top-[5%] h-px bg-foreground/25" aria-hidden />
     </div>
   )
 }
