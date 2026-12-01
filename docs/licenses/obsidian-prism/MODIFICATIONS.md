@@ -28,21 +28,59 @@ last two include the MIT notices Obsidian Prism itself absorbs.
 | `apps/desktop/src/renderer/src/theme/PaletteControl.tsx` | none (new) | Written for Better-Vibe 2026-12-01: the settings switcher, including the visible attribution line. |
 | `apps/desktop/src/renderer/src/vial/vial-core.js` | `vial-core.js` | Ported 2026-12-01. UMD → ESM; the donor's three host reads (`document.documentElement` theme/perf, `window.devicePixelRatio`) became caller options; the literal `512000` became `DEFAULT_RULER_TOKENS` (ruler scale only); added `options.renderer: '2d'` and `options.showScaleLabels`. Simulation mathematics, WebGL2 shader, canvas2d fallback and geometry unchanged. The file carries its own copy of the donor NOTICE plus this modification notice: [`vial/NOTICE.md`](../../../apps/desktop/src/renderer/src/vial/NOTICE.md). |
 | `apps/desktop/src/renderer/src/vial/vial-core.d.ts`, `vial-state.ts`, `Vial.tsx` | none (new) | Written for Better-Vibe 2026-12-01: the typed seam, the ACP-usage → fill/agitation mapping and the canvas/rAF host. No donor code. |
-| `apps/desktop/src/renderer/src/model-picker/periodic-table.ts` | `vendor/periodic-picker/model-catalog.js` | Ported 2026-12-01. Only the table geometry is kept (18 × 7 compact layout, one symbol + Z per cell, the f-block collapsed onto La/Ac). The donor's per-element lore, benchmark matrices, badges and i18n tables are dropped as Antigravity-specific. |
-| `apps/desktop/src/renderer/src/model-picker/families.ts` | `vendor/periodic-picker/model-catalog.js` | Re-derived 2026-12-01. The donor classified its own models by element-name grammar; Vibe's ids name no elements, so the five groups (flagship / generalist / specialist / fast / free) are re-derived from id + display name. Column choices follow the donor's group semantics. |
-| `apps/desktop/src/renderer/src/model-picker/placement.ts` | `vendor/periodic-picker/periodic-2d-{picker,view}.js` | Re-derived 2026-12-01. Structural placement (column = family, row = rank within it, spill into free cells) replaces the donor's element-name matching and pagination. |
-| `apps/desktop/src/renderer/src/model-picker/ModelSelector.tsx` | `vendor/periodic-picker/periodic-2d-{picker,view,style}.js` | Ported 2026-12-01. React component in place of the donor's DOM injection: the table/faint-cell/centre-well layout and the categorisation idea are kept; all host coupling (data-testid selectors, React-fiber walk, synthetic PointerEvents, `__ag*` globals, CDP bridge) is dropped and replaced with the app's own `models` prop + `onSelect` seam. |
+| `apps/desktop/src/renderer/src/motion/springs.ts` | `motion-engine.js` (`SPRING_PRESETS`, `springLinear`) | Ported 2026-12-01. UMD → typed ESM, no host globals. The six presets, the clamp ranges, the closed-form ODE solve (three branches by ζ) and the 40-sample `linear()` emission are **verbatim** — `motion/springs.test.ts` pins them against output captured by running the donor file itself. |
+| `apps/desktop/src/renderer/src/motion/animate.ts` | `motion-engine.js` (`spring`, `stagger`, `hasLinearCss`, `resolveTier`) | Ported 2026-12-01. The tier→easing ruling (`off` → `steps(1, end)` + 0 ms, `subtle` → 120 ms `ease-out` with first/last keyframe only, `standard`/`ultra` → the solved `linear()` or `cubic-bezier(0.22, 1.25, 0.36, 1)`), the 16 ms/step and 96 ms stagger caps, and the dominant/spring curves are the donor's. Re-expressed as typed helpers over the Web Animations API, with a named slot so a second animation can interrupt the first. |
+| `apps/desktop/src/renderer/src/motion/reduced-motion.ts` | `src/runtime/reduced-motion-guard.js` | Ported 2026-12-01. Same precedence: tier `off` → `data-ignore-reduced-motion="1"` → `prefers-reduced-motion`, matchMedia cached per window. The donor's `data-ag-cs-*` host attributes became this app's `data-motion` / `data-ignore-reduced-motion`; the global `__agPrismReducedMotion` hook and the `ag-prism-rm-change` DOM event became a plain listener set (`subscribeReducedMotion`, `notifyGuardChange`). |
+| `apps/desktop/src/renderer/src/motion/motion-tokens.css` | `motion-engine.js` (solver output), `workbench/styles/v2-tokens.css` (easing naming) | Derived 2026-12-01. `--ag-*` namespaced `--bv-*`; the six presets emitted as `--bv-spring-<preset>-{ease,duration}` straight from the solver. Token values are the donor's own output, not hand-tuned beziers. The donor's tier gate (`data-ag-cs-motion`) is rewritten as `:root[data-motion='off']`; the `prefers-reduced-motion: reduce` collapse is added; V7 added the `subtle` re-point block (2026-12-01) so CSS-only surfaces honour that tier too. |
+| `apps/desktop/src/renderer/src/companions/pixel-art.ts` | `dual-mascot-rig.js` | **Art lifted** 2026-12-01 (V4). `CLAWD/CAT/DRAGON/WHALE_PARTS` became `SPECIES_PARTS`; the four `PALETTES`, the nine `SYMS` emotes, the three `whaleSpout` props, the `SPECIES_DEF` base phases and the grammar constants (`PX = 3`, `TICK_MS = 100`) are the donor's data. `drawPixelLayers` is the donor's `drawLayerSet` with its behaviour unchanged (transparent-cell skip, horizontal run merging); it is typed, the `colorResolver` hook is dropped and the glyph data is emitted as string arrays instead of the donor's packed `SPRITE_ATLAS_RAW`, so the art is readable and reviewable. Carries its own copy of the donor NOTICE plus the change notice: [`companions/NOTICE.md`](../../../apps/desktop/src/renderer/src/companions/NOTICE.md). |
+| `apps/desktop/src/renderer/src/companions/rig.ts` | `dual-mascot-rig.js` (poses `idle`, `happy`, `wow`) | **Rewritten** 2026-12-01 against this app's agent states. Only three of the donor's ~90 `POSE_DSL` poses survive (`idle`, `happy` → busy, `wow` → attention), as pure functions of `(species, mood, tick)`. Not carried over: the model-camp roster (`CAMP_TO_KIND`), drag/ballistic physics, the mini-crab pile, `buildClipLayers`, the 100 ms `setInterval`, DOM measurement and the host's streaming hooks. |
+
+No donor code, new in v2: `chrome/**` (the frameless bar and its drag / branch / status
+/ tab helpers), `model-picker/{catalog-merge,catalog-store,dropdown-nav}.ts` +
+`ModelDropdown.tsx` (the faceted dropdown — the model-source join is code we wrote in
+v1), `companions/{CompanionStrip,CompanionControl,companions-store}`, `effort/**` (the
+effort chip and its level logic; the donor's `vendor/effort-slider` was consulted for
+its vocabulary only), `motion/{motion-tier,use-motion,MotionControl,index}.ts*`,
+`vial/{vial-surface,vial-frame}.ts*` (B1's failure state, written against the vendored
+core's real behaviour) and the pane work in `connection/`.
+
+## Retired ports
+
+- `model-picker/{periodic-table,families,placement,tile-nav}.ts` (+ their tests) and
+  `model-picker/ModelSelector.tsx` — ported 2026-12-01 from
+  `vendor/periodic-picker/model-catalog.js` and `periodic-2d-{picker,view,style}.js`
+  for T3, **deleted 2026-12-01 (V2)**. The 2D table was a metaphor for Gemini's
+  element-named families; Vibe's ids name no elements and come from several
+  publishers, so the table was decoration over a six-item list. What remains of that
+  port is `model-picker/catalog-merge.ts` — our own code, kept from v1: the
+  session↔catalogue join, the context-window caption and its label ruling, the row
+  order. **Nothing of the donor's periodic picker ships in v2.**
 
 ## Integration edits that touch no upstream code
 
 Made 2026-12-01 so the ported palette reaches the app's real surfaces:
 
-- `apps/desktop/src/renderer/src/styles.css` — imports the two theme stylesheets.
-- `apps/desktop/src/renderer/src/main.tsx` — arms the palette before the first render.
+- `apps/desktop/src/renderer/src/styles.css` — imports the two theme stylesheets, and
+  (V7) the pane-arrival keyframes the conversation columns animate on a tab switch.
+- `apps/desktop/src/renderer/src/main.tsx` — arms the palette before the first render;
+  (V7) imports the `motion/` barrel once, so the tier is painted onto `<html>` and the
+  spring tokens plus the `off`/reduced-motion collapse are in the stylesheet before any
+  surface (including Settings) is ever opened.
 - `apps/desktop/src/renderer/src/App.tsx`, `shell/Shell.tsx` — add the
   `data-prism-surface="canvas" | "sidebar"` attributes the key-light rules target.
 - `apps/desktop/src/renderer/src/settings/SettingsView.tsx` — mounts `PaletteControl`
-  in the Appearance section.
+  in the Appearance section, and (V4/V3) the `CompanionControl` and `MotionControl`
+  sections of their own.
+- `apps/desktop/src/renderer/src/conversation/Conversation.tsx` — (V4) one mount block
+  + one memo for the companion strip above the composer.
+- `apps/desktop/src/renderer/src/shell/Shell.tsx` — (V1/V6) mounts the chrome bar and
+  hands it the shell's own verbs; the retired `#113` header's actions moved into it.
+- `apps/desktop/src/main/chrome-window.ts`, `apps/desktop/src/shared/ipc/chrome.ts`,
+  `apps/desktop/src/main/index.ts`, `apps/desktop/src/preload/index.ts` — (V1) the
+  window verbs, the maximize-state push and the workspace branch read for the bar;
+  `frame: false` on the BrowserWindow. No donor code.
+- `apps/desktop/e2e/live.spec.ts` — (V6) the two-column split view and its re-captured
+  baselines; `e2e/smoke.spec.ts` — the frameless shell's baselines.
 - `apps/desktop/src/main/theme/theme-store.ts`, `theme/resolve-theme.ts` — first-launch
   appearance is now dark, and the pre-render window colour matches the default
   quadrant's canvas.
@@ -57,5 +95,12 @@ Made 2026-12-01 so the ported palette reaches the app's real surfaces:
 ## Visible attribution
 
 `Settings → Appearance` shows: *"Palettes adapted from Obsidian Prism by RMvdesi
-(GPL-3.0-only; modified)."* The repository-level credit is in
-[`THIRD_PARTY_NOTICES.md`](../../THIRD_PARTY_NOTICES.md).
+(GPL-3.0-only; modified)."* Two more surfaces carry the same line for their own donor
+material, so the credit travels with the art rather than only with the palette:
+
+- `Settings → Pixel companion` — *"Pixel mascot art adapted from Obsidian Prism by
+  RMvdesi (GPL-3.0-only; modified)."* ([`companions/NOTICE.md`](../../../apps/desktop/src/renderer/src/companions/NOTICE.md))
+- `Settings → Motion` — *"Springs adapted from Obsidian Prism by RMvdesi
+  (GPL-3.0-only; modified)."*
+
+The repository-level credit is in [`THIRD_PARTY_NOTICES.md`](../../THIRD_PARTY_NOTICES.md).

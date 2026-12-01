@@ -8,8 +8,9 @@ into it; V7 verifies it.
 Ported from Obsidian Prism `motion-engine.js` and `src/runtime/reduced-motion-guard.js`
 (GPL-3.0-only, © 2026 RMvdesi). The solver numerics are verbatim and pinned by golden
 tests; the upstream licence, NOTICE and MODIFICATIONS files are carried unmodified in
-`docs/licenses/obsidian-prism/`, and each ported file carries its own change notice in its header
-(V7 should also add these rows to `docs/licenses/obsidian-prism/MODIFICATIONS.md`).
+`docs/licenses/obsidian-prism/`, each ported file carries its own change notice in its
+header, and the registry rows for the four ported files are in
+`docs/licenses/obsidian-prism/MODIFICATIONS.md`.
 
 ## Why springs
 

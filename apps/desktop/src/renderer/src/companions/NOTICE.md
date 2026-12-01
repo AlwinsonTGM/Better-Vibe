@@ -5,8 +5,8 @@ Prism (GPL-3.0-only): the pixel grammar, the four species' part frames, the spec
 and the emotes/props their poses use. GPL-3.0 section 7(b) requires the NOTICE to travel with
 the code, so this copy sits next to it. The repo-level obligations, the donor's `NOTICE`
 verbatim in full, and the registry of every ported file live in `/THIRD_PARTY_NOTICES.md` and
-`docs/licenses/obsidian-prism/` — including `MODIFICATIONS.md`, which is where this port's row
-belongs as well.
+`docs/licenses/obsidian-prism/` — including `MODIFICATIONS.md`, whose rows for
+`pixel-art.ts` (art lifted) and `rig.ts` (rewritten) record this port.
 
 ## What was ported, and what was rewritten (GPL-3.0 sections 5(a), 7(c))
 

@@ -46,8 +46,9 @@ MIT is compatible with the GPL-3.0 that governs this combined work.
 
 Visual donor: [obsidian-prism](https://github.com/RMvdesi/obsidian-prism),
 Copyright (C) 2026 RMvdesi, `v1.0.9-beta.2` @ `bf64fdc` (contains `GPL-3.0-only`).
-Its theme tokens, shallow-water vial, motion engine and 2D periodic model picker are
-reused directly.
+Its theme tokens, shallow-water vial, damped-spring motion engine and pixel-mascot art
+are reused directly. (Its 2D periodic model picker was reused in v1 and **retired in
+v2** — see `MODIFICATIONS.md`.)
 
 **Its code ships here as of T1**, so its own legal files are carried verbatim in
 [`docs/licenses/obsidian-prism/`](./docs/licenses/obsidian-prism/):
@@ -65,16 +66,19 @@ Obligations honoured by this repository:
 - The whole distributed work is GPL-3.0; complete source is this repository.
 - Its copyright notices, `NOTICE` and `THIRD_PARTY_NOTICES.md` are retained verbatim
   (see the directory above).
-- The vendored vial core also carries its own copy of the donor `NOTICE` + this
-  project's modification notice, so the terms cannot be separated from the code:
-  [`apps/desktop/src/renderer/src/vial/NOTICE.md`](./apps/desktop/src/renderer/src/vial/NOTICE.md).
+- The vendored vial core and the lifted mascot art each carry their own copy of the
+  donor `NOTICE` + this project's modification notice, so the terms cannot be separated
+  from the code:
+  [`vial/NOTICE.md`](./apps/desktop/src/renderer/src/vial/NOTICE.md) and
+  [`companions/NOTICE.md`](./apps/desktop/src/renderer/src/companions/NOTICE.md).
 - Modified files are marked in place with the modification date, and the full list is
-  in `docs/licenses/obsidian-prism/MODIFICATIONS.md` (theme system, vial, 2D periodic
-  model picker).
+  in `docs/licenses/obsidian-prism/MODIFICATIONS.md` (theme system, vial, motion layer,
+  pixel companions; the v1 periodic model picker is listed there as a retired port).
 - Visible credit to **Obsidian Prism / RMvdesi**
   (<https://github.com/RMvdesi/obsidian-prism>) is shown in the app under
-  **Settings → Appearance**: *"Palettes adapted from Obsidian Prism by RMvdesi
-  (GPL-3.0-only; modified)."*
+  **Settings → Appearance** (*"Palettes adapted from Obsidian Prism by RMvdesi
+  (GPL-3.0-only; modified)."*), **Settings → Pixel companion** (*"Pixel mascot art
+  adapted from …"*) and **Settings → Motion** (*"Springs adapted from …"*).
 - The names "Obsidian Prism" and "RMvdesi" are used only as attribution: Better-Vibe is
   not an official Obsidian Prism release and is not endorsed by its author.
 
