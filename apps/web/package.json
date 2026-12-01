@@ -1,0 +1,22 @@
+{
+  "name": "@better-vibe/web",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "description": "Marketing page for the Better-Vibe desktop app.",
+  "scripts": {
+    "dev": "astro dev",
+    "build": "astro build",
+    "preview": "astro preview",
+    "typecheck": "astro check"
+  },
+  "dependencies": {
+    "@fontsource-variable/geist": "^5.2.9",
+    "@fontsource-variable/geist-mono": "^5.2.8",
+    "astro": "^7.0.3"
+  },
+  "devDependencies": {
+    "@astrojs/check": "^0.9.7",
+    "typescript": "^5.7.2"
+  }
+}

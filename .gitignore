@@ -1,1 +1,23 @@
+# Local read-only donor clones (vibe-mistro, obsidian-prism, ...) — never part of the repo.
 _research/
+
+# Match the dir AND a `node_modules` symlink (e.g. a worktree symlinking to the
+# main checkout) — a trailing-slash pattern alone misses the symlink and let one
+# get committed (#63), pointing at itself on checkout and breaking installs.
+node_modules
+out/
+dist/
+*.log
+*.tsbuildinfo
+.astro/
+.DS_Store
+.env
+.env.local
+.vibe-mistro/
+
+# Playwright e2e artifacts (baselines in e2e/*-snapshots/ ARE committed).
+test-results/
+playwright-report/
+
+# Claude Code session worktrees (local tooling, never part of the repo).
+.claude/worktrees/

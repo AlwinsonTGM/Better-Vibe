@@ -1,0 +1,238 @@
+import type { ThreadStatusEvent } from '../shared/ipc'
+
+/**
+ * Per-Thread live status tracked in MAIN (#53, option 2). The pre-shell model
+ * mounts exactly ONE `Conversation` per connected Workspace (its active Thread),
+ * so only that Thread could report `streaming` / `needsAttention` up to the
+ * sidebar — a non-active live sibling's turn or blocked permission was invisible.
+ * Rather than mount every live Thread in the renderer (option 1: unbounded
+ * `acp:event` listeners + reducers per Thread), main — which already owns the
+ * authoritative turn and permission lifecycle — tracks the two flags PER Thread
+ * and pushes them, so the indicators work regardless of which Thread is mounted.
+ *
+ * The tracker is the pure core (unit-tested in isolation): main feeds it the
+ * lifecycle signals it already sees — a `sendPrompt` turn begins/ends, a forwarded
+ * `session/request_permission` goes out / is answered, an agent is evicted/stopped
+ * — and each mutation returns the affected Thread's NEW status ONLY when it
+ * actually changed, so main pushes nothing redundant (the renderer's same-ref fold
+ * guards the rest). Every TERMINAL transition clears its flag so none can leak.
+ */
+
+/** A Thread whose status changed — the `thread:status` push payload. */
+export type ThreadStatusChange = ThreadStatusEvent
+
+/** A Thread's two surfaced flags (the value half of `ThreadStatusChange`). */
+export interface ThreadStatus {
+  streaming: boolean
+  needsAttention: boolean
+}
+
+/**
+ * The outcome of {@link ThreadStatusTracker.tryBeginTurn} — an ATOMIC claim on a
+ * Thread for a turn nobody is watching (#468, ADR-0028).
+ *
+ * `claimed: false` means the Thread was already streaming, so the caller must
+ * DEFER rather than send: a Bot is one continuing conversation and Vibe rejects a
+ * second `session/prompt` on a live session with an application error (#456).
+ */
+export interface ThreadTurnClaim {
+  /** True when THIS call took the Thread; false when someone else already holds it. */
+  claimed: boolean
+  /** The status change to push, when the claim flipped the flag (null otherwise). */
+  change: ThreadStatusChange | null
+}
+
+export class ThreadStatusTracker {
+  /**
+   * threadId -> { open turn count, hosting agent }. A COUNT (not a flag) tolerates
+   * overlapping prompts the way TB5's per-agent `inFlightTurns` does; the entry is
+   * dropped at zero so the map can't grow. The `agentId` lets `evictAgent` find a
+   * streaming Thread's owner (a Thread is hosted by exactly one agent).
+   */
+  private readonly streaming = new Map<string, { count: number; agentId: string }>()
+  /** threadId -> count of OUTSTANDING (unanswered) permission requests for it. */
+  private readonly pendingByThread = new Map<string, number>()
+  /**
+   * `${agentId}\0${requestId}` -> threadId for each outstanding permission, so
+   * an answer (`resolvePermission`) can clear the exact request by id and
+   * `evictAgent` can clear all of one agent's — keyed by agent so the agent-local
+   * JSON-RPC ids of two agents can't collide.
+   */
+  private readonly requestThread = new Map<string, string>()
+
+  /** Mark a Thread's turn IN FLIGHT (a `sendPrompt` began). */
+  beginTurn(agentId: string, threadId: string): ThreadStatusChange | null {
+    const before = this.statusFor(threadId)
+    const cur = this.streaming.get(threadId)
+    this.streaming.set(threadId, { count: (cur?.count ?? 0) + 1, agentId })
+    return this.diff(threadId, before)
+  }
+
+  /**
+   * Claim a Thread for a turn, or refuse because it is already streaming (#468).
+   *
+   * The BUSY SIGNAL for a headless Routine turn, and deliberately this per-THREAD
+   * flag rather than the per-AGENT `inFlightTurns` used for eviction protection:
+   * one `vibe-acp` child legitimately hosts concurrent turns across sessions
+   * (verified in #456), so the per-agent count would defer a Routine because an
+   * unrelated Thread in the same Workspace happens to be streaming.
+   *
+   * ATOMIC by construction: the read and the claim are one SYNCHRONOUS step, so
+   * two ticks cannot both see an idle Thread and both send. `beginTurn` stays the
+   * unconditional door for a user-initiated turn — the renderer's own single-prompt
+   * gate is that path's answer, and a user prompt is never deferred by us.
+   */
+  tryBeginTurn(agentId: string, threadId: string): ThreadTurnClaim {
+    if (this.statusFor(threadId).streaming) return { claimed: false, change: null }
+    return { claimed: true, change: this.beginTurn(agentId, threadId) }
+  }
+
+  /** Mark a Thread's turn ENDED (the `sendPrompt` finally — success/error/expiry). */
+  endTurn(_agentId: string, threadId: string): ThreadStatusChange | null {
+    const before = this.statusFor(threadId)
+    const cur = this.streaming.get(threadId)
+    if (cur) {
+      const next = cur.count - 1
+      if (next > 0) this.streaming.set(threadId, { count: next, agentId: cur.agentId })
+      else this.streaming.delete(threadId)
+    }
+    return this.diff(threadId, before)
+  }
+
+  /** Record a forwarded `session/request_permission` as outstanding for a Thread. */
+  addPermission(agentId: string, threadId: string, requestId: number | string): ThreadStatusChange | null {
+    const key = this.requestKey(agentId, requestId)
+    if (this.requestThread.has(key)) return null // a duplicate request — don't double-count
+    this.requestThread.set(key, threadId)
+    const before = this.statusFor(threadId)
+    this.pendingByThread.set(threadId, (this.pendingByThread.get(threadId) ?? 0) + 1)
+    return this.diff(threadId, before)
+  }
+
+  /** Clear an answered permission by its request id (`respondPermission`/recover). */
+  resolvePermission(agentId: string, requestId: number | string): ThreadStatusChange | null {
+    const key = this.requestKey(agentId, requestId)
+    const threadId = this.requestThread.get(key)
+    if (threadId === undefined) return null // unknown / already resolved
+    this.requestThread.delete(key)
+    const before = this.statusFor(threadId)
+    this.decrementPending(threadId)
+    return this.diff(threadId, before)
+  }
+
+  /**
+   * Drop a Thread's lingering pending permissions (the turn-end safety net): a
+   * `session/prompt` that errors/expires while a forwarded permission is still
+   * unanswered would otherwise leave a stale `needsAttention`. Called from the
+   * turn's `finally`, so a terminal turn always clears its own pending state.
+   *
+   * ASSUMES ONE in-flight turn per Thread (guaranteed by the renderer's
+   * single-prompt gate: it disables input while `isProcessing`, so a Thread can't
+   * run two overlapping turns). Under that invariant this drop can't strand a
+   * concurrent turn's permission — there is no concurrent turn. If overlapping
+   * same-Thread turns ever become possible, scope this to the ending turn's own
+   * request ids instead of clearing ALL of the Thread's pending.
+   */
+  clearThread(threadId: string): ThreadStatusChange | null {
+    const before = this.statusFor(threadId)
+    for (const [key, owner] of [...this.requestThread]) {
+      if (owner === threadId) this.requestThread.delete(key)
+    }
+    this.pendingByThread.delete(threadId)
+    return this.diff(threadId, before)
+  }
+
+  /**
+   * Clear ALL of an evicted/stopped agent's Threads (TB5 #50 eviction, `stopAgent`,
+   * `disposeAll`). Protection keeps a streaming/blocked agent from idle/cap
+   * eviction, but an explicit stop or window-close can still tear one down — so we
+   * drop its streaming + pending state here, one change per affected Thread, to
+   * keep no stale indicator behind.
+   */
+  evictAgent(agentId: string): ThreadStatusChange[] {
+    const prefix = this.requestKey(agentId, '')
+    const affected = new Set<string>()
+    for (const [threadId, s] of this.streaming) if (s.agentId === agentId) affected.add(threadId)
+    for (const [key, threadId] of this.requestThread) if (key.startsWith(prefix)) affected.add(threadId)
+
+    const before = new Map([...affected].map((threadId) => [threadId, this.statusFor(threadId)]))
+    for (const [threadId, s] of [...this.streaming]) if (s.agentId === agentId) this.streaming.delete(threadId)
+    for (const [key, threadId] of [...this.requestThread]) {
+      if (!key.startsWith(prefix)) continue
+      this.requestThread.delete(key)
+      this.decrementPending(threadId)
+    }
+
+    const changes: ThreadStatusChange[] = []
+    for (const threadId of affected) {
+      const change = this.diff(threadId, before.get(threadId)!)
+      if (change) changes.push(change)
+    }
+    return changes
+  }
+
+  /** A Thread's current surfaced status (used by main to seed + by tests). */
+  statusFor(threadId: string): ThreadStatus {
+    return {
+      streaming: (this.streaming.get(threadId)?.count ?? 0) > 0,
+      needsAttention: (this.pendingByThread.get(threadId) ?? 0) > 0,
+    }
+  }
+
+  /**
+   * Every Thread with a NON-default status (streaming or pending), as push-shaped
+   * events — the one-shot re-seed a renderer pulls on mount (#53) so it reflects an
+   * in-flight turn / pending permission that began before it subscribed. Idle
+   * Threads are omitted (the renderer's registry defaults absent => false).
+   */
+  snapshot(): ThreadStatusChange[] {
+    const out: ThreadStatusChange[] = []
+    for (const threadId of new Set([...this.streaming.keys(), ...this.pendingByThread.keys()])) {
+      const status = this.statusFor(threadId)
+      if (status.streaming || status.needsAttention) out.push({ threadId, ...status })
+    }
+    return out
+  }
+
+  private decrementPending(threadId: string): void {
+    const next = (this.pendingByThread.get(threadId) ?? 0) - 1
+    if (next > 0) this.pendingByThread.set(threadId, next)
+    else this.pendingByThread.delete(threadId)
+  }
+
+  /**
+   * The composite key for one agent's outstanding permission. NUL separates the
+   * halves because it cannot occur in either, so no pair of ids can collide.
+   *
+   * Written as the ESCAPE `\0` and never as a literal NUL byte: a raw 0x00 in the
+   * source makes git classify this whole file as BINARY, which silently hides
+   * every diff of it — on GitHub, in `git log -p`, in review. It was a literal
+   * until #468 and the damage was invisible for exactly that reason.
+   */
+  private requestKey(agentId: string, requestId: number | string): string {
+    return `${agentId}\0${requestId}`
+  }
+
+  /** Emit the Thread's new status only when a flag actually flipped (else null). */
+  private diff(threadId: string, before: ThreadStatus): ThreadStatusChange | null {
+    const after = this.statusFor(threadId)
+    if (after.streaming === before.streaming && after.needsAttention === before.needsAttention) {
+      return null
+    }
+    return { threadId, streaming: after.streaming, needsAttention: after.needsAttention }
+  }
+}
+
+/**
+ * The JSON-RPC request id of a forwarded `session/request_permission` server
+ * request (pure), or null for anything else — a `session/update` notification, a
+ * child lifecycle payload, or a permission notification with no id (which we can't
+ * answer, so it can't drive a clearable attention flag). Mirrors
+ * `sessionIdFromPayload`: a small payload-shape probe over the raw `event` stream.
+ */
+export function permissionRequestIdOf(payload: unknown): number | string | null {
+  if (!payload || typeof payload !== 'object') return null
+  const request = payload as { id?: number | string; method?: string }
+  if (request.method !== 'session/request_permission' || request.id === undefined) return null
+  return request.id
+}

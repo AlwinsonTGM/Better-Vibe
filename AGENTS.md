@@ -1,3 +1,30 @@
+## What this repo is
+
+Better-Vibe: a desktop client (Electron 42 + React 19 + electron-vite + Tailwind 4) for the
+Mistral Vibe CLI, driving the locally installed `vibe-acp` over the Agent Client Protocol.
+Bun-workspaces monorepo — the app is `apps/desktop`, the marketing page `apps/web`; every
+`src/...`, `e2e/...`, `scripts/...` and config path in upstream docs is relative to
+`apps/desktop/`. Read `docs/specs/prism-v1.md` before changing anything visual.
+
+Vendored from `vibe-mistro` (MIT): the shell, `docs/adr/`, and the upstream project docs kept
+unmodified in `docs/vendor/vibe-mistro/` (that `AGENTS.md` describes the shell's architecture in
+detail — still accurate for `src/main`). Protocol surface: `docs/vibe-acp-protocol.md`.
+
+- Never reimplement agent capabilities here: no language server, no embedded model. The app
+  spawns/supervises `vibe-acp`, sends prompts, renders streamed output, serves its file I/O and
+  answers its permission requests.
+- `_research/` holds read-only donor clones (git-ignored). Never modify anything under it.
+
+```bash
+bun install && bun run dev          # app with HMR
+bun run typecheck && bun run build  # the gates
+bun run test                        # vitest — Windows has known platform failures, see below
+bun run test:e2e                    # Playwright against the BUILT app (build first)
+```
+
+On Windows some suites fail for platform reasons (POSIX path literals, symlink creation,
+`node:sqlite` teardown EPERM); they are not regressions of a change you just made.
+
 ## Agent skills
 
 ### Issue tracker
