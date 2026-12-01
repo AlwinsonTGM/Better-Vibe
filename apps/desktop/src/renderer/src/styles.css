@@ -602,6 +602,22 @@ body {
   border: 1px solid var(--border);
 }
 
+/* The wedged-turn escape hatch (#16 item 2). It only exists on screen once the stall
+   gate opens, so there is no from-state to transition from: an `animation` is what gives
+   the arrival a shape, on the motion layer's `micro` spring (chips and glyphs). The
+   duration/easing tokens collapse to one frame at tier `off` and under
+   `prefers-reduced-motion`, through the guards in `motion/motion-tokens.css`. */
+@keyframes recoverEnter {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
 .recover {
   align-self: flex-start;
   background: transparent;
@@ -611,6 +627,7 @@ body {
   padding: 4px 10px;
   font-size: 12px;
   cursor: pointer;
+  animation: recoverEnter var(--bv-spring-micro-duration) var(--bv-spring-micro-ease);
 }
 
 .recover:hover {

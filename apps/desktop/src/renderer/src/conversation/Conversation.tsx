@@ -50,6 +50,7 @@ import { CompanionStrip } from '../companions/CompanionStrip'
 import { contextWindowFor } from '../model-picker/catalog-merge'
 import { loadModelCatalog, useModelCatalog } from '../model-picker/catalog-store'
 import { WorkingRow } from './items/WorkingRow'
+import { TurnRecovery } from './TurnRecovery'
 import { Composer } from './Composer'
 import { isSending, useFollowUpQueue } from './follow-up-queue'
 import { workspaceRelativePath } from './file-change'
@@ -707,14 +708,10 @@ export function Conversation({
           // Escape hatch: if a turn wedges (e.g. a permission prompt is dismissed
           // and `session/prompt` never resolves), deny any pending permission and
           // re-enable input instead of sticking disabled forever (carry-over #4).
-          // `.conv-measure` is what aligns it with the Composer: `.conv` is the
-          // full-width column, so an unwrapped control sits flush against the
-          // window edge while everything else caps to the centered 830px measure.
-          <div className="conv-measure">
-            <button className="recover" onClick={recover}>
-              Turn stuck? End it and re-enable input ▶
-            </button>
-          </div>
+          // Since #16 it is gated on SILENCE (`./stall-gate.ts`): a healthy stream is
+          // never nagged with it, and `state` is the activity signal — the reducer
+          // returns a new object per event, so anything the agent says re-arms it.
+          <TurnRecovery activity={state} onRecover={recover} />
         )}
 
         {/* ─── Context vial (T2, prism-v1) ────────────────────────────────────────
