@@ -1,0 +1,85 @@
+/*
+ * Motion tokens — the CSS half of the Prism motion layer (V3).
+ *
+ * Spring values are the donor's own solver output, not hand-tuned beziers: each
+ * `--bv-spring-<preset>-ease` is a `linear()` curve sampled from Obsidian Prism's
+ * `springLinear()` and each `-duration` is that spring's settle time. Only `default` and
+ * `bouncy` actually overshoot visibly; `indicator` barely does — that is the donor's
+ * tuning, and the golden tests in `motion/springs.test.ts` pin it.
+ *
+ * Derived from Obsidian Prism `motion-engine.js` — GPL-3.0-only, (C) 2026 RMvdesi.
+ * Modified for Better-Vibe 2026-12-01: `--ag-*` namespaced to `--bv-*`, the six presets
+ * emitted as custom properties, the donor's tier/`data-ag-cs-motion` gate rewritten as
+ * `data-motion` on `:root`. See docs/licenses/obsidian-prism/.
+ *
+ * Usage:
+ *   transition: opacity var(--bv-spring-default-duration) var(--bv-spring-default-ease);
+ *   animation: rise 1ms var(--bv-spring-bouncy-ease) forwards;   (see README)
+ */
+
+:root {
+  /* Non-spring easings the donor uses beside its springs. */
+  --bv-ease-dominant: cubic-bezier(0.16, 1, 0.3, 1);
+  --bv-ease-spring: cubic-bezier(0.34, 1.4, 0.64, 1);
+  --bv-ease-spring-fallback: cubic-bezier(0.22, 1.25, 0.36, 1);
+
+  /* The `subtle` tier's flat pair, so CSS-only zones can honour that tier too. */
+  --bv-spring-subtle-duration: 120ms;
+  --bv-spring-subtle-ease: ease-out;
+
+  /* bouncy — k380/c20/m1: maximum overshoot — sheets and panels arriving. */
+  --bv-spring-bouncy-ease: linear(0, 0.0888, 0.2942, 0.5388, 0.7675, 0.9488, 1.0704, 1.1349, 1.153, 1.1391, 1.1075, 1.0701, 1.0352, 1.0076, 0.9891, 0.9793, 0.9766, 0.9788, 0.9836, 0.9893, 0.9947, 0.9989, 1.0017, 1.0032, 1.0036, 1.0032, 1.0025, 1.0016, 1.0008, 1.0002, 0.9997, 0.9995, 0.9995, 0.9995, 0.9996, 0.9998, 0.9999, 1, 1, 1);
+  --bv-spring-bouncy-duration: 917ms;
+  /* micro — k440/c24/m0.85: small and quick — icons and glyphs. */
+  --bv-spring-micro-ease: linear(0, 0.0662, 0.221, 0.411, 0.5993, 0.7635, 0.8929, 0.9851, 1.0434, 1.0737, 1.0832, 1.0788, 1.0665, 1.0508, 1.035, 1.0211, 1.01, 1.0019, 0.9968, 0.9941, 0.9931, 0.9934, 0.9943, 0.9956, 0.9969, 0.9981, 0.9991, 0.9998, 1.0002, 1.0005, 1.0006, 1.0006, 1.0005, 1.0004, 1.0003, 1.0002, 1.0001, 1, 1, 1);
+  --bv-spring-micro-duration: 679ms;
+  /* default — k380/c26/m1: the everyday spring — menus, chips, cards. */
+  --bv-spring-default-ease: linear(0, 0.0635, 0.2106, 0.3904, 0.5685, 0.7249, 0.8501, 0.942, 1.0035, 1.0397, 1.0565, 1.06, 1.055, 1.0456, 1.0347, 1.0242, 1.0151, 1.0079, 1.0027, 0.9993, 0.9974, 0.9965, 0.9964, 0.9968, 0.9974, 0.998, 0.9986, 0.9992, 0.9996, 0.9999, 1.0001, 1.0002, 1.0002, 1.0002, 1.0002, 1.0002, 1.0001, 1.0001, 1, 1);
+  --bv-spring-default-duration: 779ms;
+  /* snappy — k420/c30/m0.9: neutral and fast — toolbars, toggles. */
+  --bv-spring-snappy-ease: linear(0, 0.0488, 0.1631, 0.3057, 0.4523, 0.588, 0.7051, 0.8007, 0.8751, 0.9302, 0.969, 0.9947, 1.0103, 1.0186, 1.0219, 1.0218, 1.0198, 1.0169, 1.0136, 1.0105, 1.0077, 1.0053, 1.0035, 1.0021, 1.001, 1.0003, 0.9999, 0.9997, 0.9995, 0.9995, 0.9995, 0.9996, 0.9997, 0.9997, 0.9998, 0.9999, 0.9999, 0.9999, 1, 1);
+  --bv-spring-snappy-duration: 617ms;
+  /* gentle — k260/c26/m1.05: long and soft — large geometry, drawers. */
+  --bv-spring-gentle-ease: linear(0, 0.046, 0.1542, 0.2901, 0.4309, 0.5627, 0.678, 0.7738, 0.8498, 0.9077, 0.9499, 0.9792, 0.9983, 1.0099, 1.0159, 1.0181, 1.0179, 1.0162, 1.0139, 1.0113, 1.0088, 1.0066, 1.0047, 1.0032, 1.002, 1.0012, 1.0006, 1.0001, 0.9999, 0.9997, 0.9997, 0.9997, 0.9997, 0.9997, 0.9998, 0.9998, 0.9999, 0.9999, 0.9999, 1);
+  --bv-spring-gentle-duration: 821ms;
+  /* indicator — k430/c32/m0.9: tiny amplitude — indicator slides, underlines. */
+  --bv-spring-indicator-ease: linear(0, 0.0459, 0.153, 0.2868, 0.4249, 0.5538, 0.6666, 0.7604, 0.8353, 0.8928, 0.9354, 0.9657, 0.9862, 0.9994, 1.0071, 1.011, 1.0123, 1.0121, 1.0109, 1.0093, 1.0076, 1.006, 1.0045, 1.0033, 1.0023, 1.0015, 1.0009, 1.0005, 1.0002, 1, 0.9999, 0.9999, 0.9998, 0.9998, 0.9999, 0.9999, 0.9999, 0.9999, 0.9999, 1);
+  --bv-spring-indicator-duration: 592ms;
+}
+
+/*
+ * Tier `off` — the user asked for no motion, so no motion happens: every transition,
+ * animation, smooth scroll and caret blink in the document collapses to a single
+ * instant frame. `!important` because a zone's own shorthand must not win here; this is
+ * the one place in the app allowed to shout.
+ */
+:root[data-motion='off'] *,
+:root[data-motion='off'] *::before,
+:root[data-motion='off'] *::after {
+  animation-duration: 0.001ms !important;
+  animation-delay: 0ms !important;
+  animation-iteration-count: 1 !important;
+  animation-timing-function: linear !important;
+  transition-duration: 0.001ms !important;
+  transition-delay: 0ms !important;
+  scroll-behavior: auto !important;
+}
+
+/*
+ * The OS accessibility setting — same collapse, independent of the stored tier, so a
+ * purely-CSS zone needs no JavaScript to respect it. The JS guard in `reduced-motion.ts`
+ * applies the same rule before it starts a Web Animation.
+ */
+@media (prefers-reduced-motion: reduce) {
+  :root *,
+  :root *::before,
+  :root *::after {
+    animation-duration: 0.001ms !important;
+    animation-delay: 0ms !important;
+    animation-iteration-count: 1 !important;
+    animation-timing-function: linear !important;
+    transition-duration: 0.001ms !important;
+    transition-delay: 0ms !important;
+    scroll-behavior: auto !important;
+  }
+}

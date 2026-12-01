@@ -9,6 +9,7 @@ import { IconButton } from '../ui/icon-button'
 import { Environment } from './Environment'
 import { ThemeControl } from './ThemeControl'
 import { PaletteControl } from '../theme/PaletteControl'
+import { MotionControl } from '../motion/MotionControl'
 
 /** The selected Workspace's connected agent + its advertised auth, for the Account section. */
 export interface AccountInfo {
@@ -68,6 +69,16 @@ export function SettingsView({
         {/* Prism palettes: three families × the light/dark above = the six quadrants.
             Owned by theme/** (T1); this settings section is its only shared-file touch. */}
         <PaletteControl />
+      </section>
+      {/* ─── Motion (V3, prism-v2) ─────────────────────────────────────────────
+          The Prism motion tier. Owned by motion/** — this block is that zone's only
+          shared-file touch, and `motion/README.md` documents what the tiers mean. */}
+      <section className="flex flex-col gap-2">
+        <h2 className="text-[13px] font-semibold text-muted-foreground">Motion</h2>
+        <p className="text-[13px] text-muted-foreground">
+          How much the interface springs. Reduced-motion system settings always win.
+        </p>
+        <MotionControl />
       </section>
       <section className="flex flex-col gap-2">
         <h2 className="text-[13px] font-semibold text-muted-foreground">Environment</h2>
