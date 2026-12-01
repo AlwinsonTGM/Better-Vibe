@@ -1,0 +1,159 @@
+/**
+ * The seam between ACP telemetry and the shallow-water vial (T2).
+ *
+ * The donor's `vial-core.js` renders a tube whose water level means "how much of the context
+ * window is consumed". It knows nothing about sessions; this module turns what the app
+ * already knows into the three numbers the core wants — `fill`, `maxTokens`, `streaming` —
+ * and decides when the surface should be disturbed.
+ *
+ * ## Which context window is THE window
+ *
+ * Two numbers exist and they disagree. ACP `usage_update.size` is what the agent itself is
+ * counting against (observed 400,000 for `zai-glm-5-3`); `max_context_length` in
+ * `~/.vibe/config.toml` is the provider's raw ceiling (1,000,000 for the same model). The
+ * vial gauges the EFFECTIVE window — `usage_update.size` — because that is the wall the
+ * session actually hits, and it is what Vibe's own compaction reacts to. The raw ceiling is
+ * only a FALLBACK for a session that has not reported a size yet.
+ *
+ * Nothing here hardcodes 512,000 (the donor's own budget): an unknown window stays `null`
+ * and the vial renders an honest empty tube rather than a made-up denominator.
+ */
+
+import type { ContextUsage } from '../conversation/reducer'
+
+/** What the vial renders: the gauge inputs plus the two flags the label needs. */
+export interface VialReading {
+  /** Tokens attributed to the session's context, or null before any `usage_update`. */
+  tokens: number | null
+  /** Denominator in tokens: the effective window, or null when nothing is known. */
+  contextWindow: number | null
+  /** Consumed fraction, clamped to 0..1. 0 when no trustworthy reading exists. */
+  fill: number
+  /** A turn is in flight. */
+  streaming: boolean
+  /** The denominator came from the model's raw limit, not from `usage_update.size`. */
+  windowFromFallback: boolean
+}
+
+export interface VialReadingInput {
+  usage: ContextUsage | null
+  streaming: boolean
+  /** Raw `max_context_length` for the active model, when the app has it. Fallback only. */
+  fallbackContextWindow?: number | null
+}
+
+/**
+ * The denominator to fill against: `usage_update.size` first, the model's raw limit second,
+ * null if neither is usable. A non-positive or non-finite size is treated as absent — the
+ * same rule `contextUsageRatio` applies to a garbled reading.
+ */
+export function resolveContextWindow(
+  usage: ContextUsage | null,
+  fallbackContextWindow: number | null = null,
+): number | null {
+  if (usage && Number.isFinite(usage.size) && usage.size > 0) return usage.size
+  if (fallbackContextWindow !== null && Number.isFinite(fallbackContextWindow) && fallbackContextWindow > 0) {
+    return fallbackContextWindow
+  }
+  return null
+}
+
+/** Consumed fraction, clamped to 0..1 (a ratio past 1 is real: the tube fills up). */
+export function vialFill(tokens: number | null, contextWindow: number | null): number {
+  if (tokens === null || contextWindow === null) return 0
+  if (!Number.isFinite(tokens) || tokens <= 0 || contextWindow <= 0) return 0
+  return Math.min(1, tokens / contextWindow)
+}
+
+export function deriveVialReading({
+  usage,
+  streaming,
+  fallbackContextWindow = null,
+}: VialReadingInput): VialReading {
+  const contextWindow = resolveContextWindow(usage, fallbackContextWindow)
+  const tokens = usage && Number.isFinite(usage.used) && usage.used >= 0 ? usage.used : null
+  const fromSize = Boolean(usage && Number.isFinite(usage.size) && usage.size > 0)
+  return {
+    tokens,
+    contextWindow,
+    fill: vialFill(tokens, contextWindow),
+    streaming,
+    windowFromFallback: contextWindow !== null && !fromSize,
+  }
+}
+
+/** Minimum gap between token-driven splashes, so a fast turn does not pump the water. */
+export const VIAL_AGITATE_MIN_INTERVAL_MS = 220
+/** Prompt sent / streaming start: a visible splash. */
+export const VIAL_STREAM_START_IMPULSE = 2.2
+/** Turn settled: a smaller settling wave. */
+export const VIAL_STREAM_END_IMPULSE = 0.9
+/** Cap for token-driven splashes (the core clamps to ±3.8 itself). */
+export const VIAL_MAX_TOKEN_IMPULSE = 1.8
+
+export interface VialActivity {
+  tokens: number | null
+  streaming: boolean
+}
+
+/**
+ * How hard to disturb the water for one observed change, in the core's impulse units.
+ * Zero means "leave it alone".
+ *
+ * Order matters: a turn boundary always splashes (that is the cue the user reads), while a
+ * token delta is throttled and scaled by how much was consumed — a `/compact` or a big paste
+ * throws more water than a one-line reply.
+ */
+export function vialAgitation(
+  previous: VialActivity,
+  next: VialActivity,
+  { sinceLastMs, reduceMotion }: { sinceLastMs: number; reduceMotion: boolean },
+): number {
+  // Reduced motion means a static fill: the core would not integrate the wave field anyway,
+  // so do not spend the energy or fire the splash.
+  if (reduceMotion) return 0
+  if (previous.streaming !== next.streaming) {
+    return next.streaming ? VIAL_STREAM_START_IMPULSE : VIAL_STREAM_END_IMPULSE
+  }
+  if (previous.tokens === null || next.tokens === null) return 0
+  const delta = next.tokens - previous.tokens
+  if (delta <= 0 || sinceLastMs < VIAL_AGITATE_MIN_INTERVAL_MS) return 0
+  return Math.min(VIAL_MAX_TOKEN_IMPULSE, 0.4 + delta / 6000)
+}
+
+/** `14634` -> `14,634`. Deterministic (no locale), so the label is stable across platforms. */
+export function formatVialTokens(tokens: number): string {
+  const rounded = Math.round(tokens)
+  const sign = rounded < 0 ? '-' : ''
+  const digits = String(Math.abs(rounded))
+  let grouped = ''
+  for (let i = 0; i < digits.length; i += 1) {
+    if (i > 0 && (digits.length - i) % 3 === 0) grouped += ','
+    grouped += digits[i]
+  }
+  return sign + grouped
+}
+
+/**
+ * `0.0367` -> `3.7%`. One decimal below 10% (a fresh session should not read as `0%` when it
+ * is not), whole percents above it.
+ */
+export function formatVialPercent(fill: number): string {
+  if (!Number.isFinite(fill) || fill <= 0) return '0%'
+  const percent = Math.min(1, fill) * 100
+  if (percent < 10) return `${(Math.round(percent * 10) / 10).toFixed(1)}%`
+  return `${Math.round(percent)}%`
+}
+
+/** The aria-label/figure summary, in words, including why a denominator is missing. */
+export function vialSummary(reading: VialReading): string {
+  if (reading.contextWindow === null) return 'Context vial: no context-window reading yet'
+  const window = formatVialTokens(reading.contextWindow)
+  const source = reading.windowFromFallback ? ' (model limit; the session has not reported its own)' : ''
+  const streaming = reading.streaming ? ', turn in flight' : ''
+  if (reading.tokens === null) {
+    return `Context vial: usage not reported yet, window ${window} tokens${source}${streaming}`
+  }
+  const used = formatVialTokens(reading.tokens)
+  return `Context vial: ${used} of ${window} tokens used, ${formatVialPercent(reading.fill)}${source}${streaming}`
+}

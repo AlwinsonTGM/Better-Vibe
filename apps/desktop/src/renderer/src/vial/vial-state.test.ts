@@ -1,0 +1,160 @@
+import { describe, expect, it } from 'vitest'
+import {
+  VIAL_AGITATE_MIN_INTERVAL_MS,
+  VIAL_MAX_TOKEN_IMPULSE,
+  VIAL_STREAM_END_IMPULSE,
+  VIAL_STREAM_START_IMPULSE,
+  deriveVialReading,
+  formatVialPercent,
+  formatVialTokens,
+  resolveContextWindow,
+  vialAgitation,
+  vialFill,
+  vialSummary,
+} from './vial-state'
+
+describe('resolveContextWindow', () => {
+  it('prefers the live usage_update size over the model raw limit (T0 watch-item)', () => {
+    // Observed on zai-glm-5-3: ACP says 400,000, config.toml says 1,000,000. The session
+    // will compact at the former, so that is the window the vial gauges.
+    expect(resolveContextWindow({ used: 14_634, size: 400_000 }, 1_000_000)).toBe(400_000)
+  })
+
+  it('falls back to the model limit only when the session reported no usable size', () => {
+    expect(resolveContextWindow(null, 1_000_000)).toBe(1_000_000)
+    expect(resolveContextWindow({ used: 10, size: 0 }, 512_000)).toBe(512_000)
+    expect(resolveContextWindow({ used: 10, size: Number.NaN }, 512_000)).toBe(512_000)
+  })
+
+  it('is null when nothing trustworthy is known — never a hardcoded 512000', () => {
+    expect(resolveContextWindow(null)).toBeNull()
+    expect(resolveContextWindow({ used: 10, size: -1 }, 0)).toBeNull()
+    expect(resolveContextWindow({ used: 10, size: 400_000 }, null)).toBe(400_000)
+  })
+})
+
+describe('vialFill', () => {
+  it('is consumed fraction of the window', () => {
+    expect(vialFill(14_634, 400_000)).toBeCloseTo(0.036585, 6)
+  })
+
+  it('clamps to 0..1 (a session past its own threshold stays full)', () => {
+    expect(vialFill(0, 400_000)).toBe(0)
+    expect(vialFill(600_000, 400_000)).toBe(1)
+  })
+
+  it('is 0 rather than NaN or Infinity when a number is missing or bogus', () => {
+    expect(vialFill(null, 400_000)).toBe(0)
+    expect(vialFill(10, null)).toBe(0)
+    expect(vialFill(Number.NaN, 400_000)).toBe(0)
+    expect(vialFill(10, 0)).toBe(0)
+  })
+})
+
+describe('deriveVialReading', () => {
+  it('carries tokens, window, fill and streaming from a live reading', () => {
+    const reading = deriveVialReading({ usage: { used: 100_000, size: 400_000 }, streaming: true })
+    expect(reading).toEqual({
+      tokens: 100_000,
+      contextWindow: 400_000,
+      fill: 0.25,
+      streaming: true,
+      windowFromFallback: false,
+    })
+  })
+
+  it('marks a fallback window so the label can say so', () => {
+    const reading = deriveVialReading({
+      usage: null,
+      streaming: false,
+      fallbackContextWindow: 1_000_000,
+    })
+    expect(reading.contextWindow).toBe(1_000_000)
+    expect(reading.windowFromFallback).toBe(true)
+    expect(reading.fill).toBe(0)
+    expect(reading.tokens).toBeNull()
+  })
+
+  it('renders an honest empty gauge before any usage_update arrives', () => {
+    const reading = deriveVialReading({ usage: null, streaming: false })
+    expect(reading.contextWindow).toBeNull()
+    expect(reading.fill).toBe(0)
+    expect(vialSummary(reading)).toBe('Context vial: no context-window reading yet')
+  })
+})
+
+describe('vialAgitation', () => {
+  const still = { tokens: 100_000, streaming: true }
+
+  it('splashes when a turn opens and again when it settles', () => {
+    expect(
+      vialAgitation(
+        { tokens: 90_000, streaming: false },
+        { tokens: 100_000, streaming: true },
+        { sinceLastMs: 0, reduceMotion: false },
+      ),
+    ).toBe(VIAL_STREAM_START_IMPULSE)
+    expect(
+      vialAgitation(still, { tokens: 100_000, streaming: false }, { sinceLastMs: 0, reduceMotion: false }),
+    ).toBe(VIAL_STREAM_END_IMPULSE)
+  })
+
+  it('scales a token-driven splash by how much was consumed, and caps it', () => {
+    const small = vialAgitation(
+      { tokens: 100_000, streaming: true },
+      { tokens: 101_000, streaming: true },
+      { sinceLastMs: 1_000, reduceMotion: false },
+    )
+    const huge = vialAgitation(
+      { tokens: 100_000, streaming: true },
+      { tokens: 300_000, streaming: true },
+      { sinceLastMs: 1_000, reduceMotion: false },
+    )
+    expect(small).toBeGreaterThan(0.4)
+    expect(huge).toBe(VIAL_MAX_TOKEN_IMPULSE)
+  })
+
+  it('throttles: no impulse inside the minimum interval, or for an unchanged reading', () => {
+    const args = [still, { tokens: 150_000, streaming: true }] as const
+    expect(vialAgitation(args[0], args[1], { sinceLastMs: VIAL_AGITATE_MIN_INTERVAL_MS - 1, reduceMotion: false })).toBe(0)
+    expect(vialAgitation(still, still, { sinceLastMs: 5_000, reduceMotion: false })).toBe(0)
+  })
+
+  it('never splashes under reduced motion — the fill is static by design', () => {
+    expect(
+      vialAgitation(
+        { tokens: 0, streaming: false },
+        { tokens: 200_000, streaming: true },
+        { sinceLastMs: 10_000, reduceMotion: true },
+      ),
+    ).toBe(0)
+  })
+})
+
+describe('labels', () => {
+  it('groups tokens deterministically', () => {
+    expect(formatVialTokens(0)).toBe('0')
+    expect(formatVialTokens(999)).toBe('999')
+    expect(formatVialTokens(14_634)).toBe('14,634')
+    expect(formatVialTokens(1_000_000)).toBe('1,000,000')
+    expect(formatVialTokens(-1234)).toBe('-1,234')
+  })
+
+  it('keeps one decimal under 10% so a fresh session does not read as 0%', () => {
+    expect(formatVialPercent(0)).toBe('0%')
+    expect(formatVialPercent(0.036585)).toBe('3.7%')
+    expect(formatVialPercent(0.25)).toBe('25%')
+    expect(formatVialPercent(1.4)).toBe('100%')
+  })
+
+  it('summarises the reading for assistive tech', () => {
+    expect(
+      vialSummary(deriveVialReading({ usage: { used: 14_634, size: 400_000 }, streaming: true })),
+    ).toBe('Context vial: 14,634 of 400,000 tokens used, 3.7%, turn in flight')
+    expect(
+      vialSummary(deriveVialReading({ usage: null, streaming: false, fallbackContextWindow: 512_000 })),
+    ).toBe(
+      'Context vial: usage not reported yet, window 512,000 tokens (model limit; the session has not reported its own)',
+    )
+  })
+})

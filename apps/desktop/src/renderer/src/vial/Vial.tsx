@@ -1,0 +1,201 @@
+import { useEffect, useMemo, useRef, useState, type JSX } from 'react'
+import { useMediaQuery } from '../lib/use-media-query'
+import { useResolvedTheme } from '../shell/resolved-theme-store'
+import type { ContextUsage } from '../conversation/reducer'
+import { mountPhysicalWaterVial } from './vial-core.js'
+import type { WaterVialHandle, VialHostState } from './vial-core.js'
+import {
+  deriveVialReading,
+  formatVialPercent,
+  formatVialTokens,
+  vialAgitation,
+  vialSummary,
+  type VialReading,
+} from './vial-state'
+
+/**
+ * The context vial: Obsidian Prism's shallow-water tube, mounted above the composer (T2).
+ *
+ * The glass, the water and the tilt pendulum are the vendored donor core (`./vial-core.js`);
+ * this component is the host. It owns the three things the core refuses to own — a canvas, a
+ * `requestAnimationFrame` loop that stops once the surface settles, and the session numbers
+ * the water level means.
+ *
+ * `reduceMotion` swaps the simulation for a static, snapped fill; WebGL2 is optional (the
+ * core's canvas2d path renders the same tube).
+ */
+
+/** Native design box of the donor's drawing, in CSS px. The geometry is hardcoded to it. */
+const VIAL_DESIGN_WIDTH = 96
+const VIAL_DESIGN_HEIGHT = 220
+/** Below this display width the etched 9px ruler numerals are illegible, so they are dropped. */
+const VIAL_LABEL_MIN_WIDTH = 72
+/** Default display width: a slim tube that does not crowd the composer. */
+const VIAL_DEFAULT_WIDTH = 60
+/** Stable media query (the hook re-subscribes on a new string). */
+const REDUCE_MOTION_QUERY = '(prefers-reduced-motion: reduce)'
+/**
+ * Debug switch for the canvas2d fallback (also what the e2e run flips): set to `2d` in
+ * `localStorage` and reload to render the fallback on a machine whose GPU is fine.
+ */
+export const VIAL_RENDERER_STORAGE_KEY = 'better-vibe:vial-renderer'
+
+function forcedRenderer(): '2d' | undefined {
+  try {
+    return window.localStorage.getItem(VIAL_RENDERER_STORAGE_KEY) === '2d' ? '2d' : undefined
+  } catch {
+    return undefined
+  }
+}
+
+export function Vial({
+  usage,
+  streaming,
+  fallbackContextWindow = null,
+  width = VIAL_DEFAULT_WIDTH,
+}: {
+  usage: ContextUsage | null
+  /** A turn is in flight — the water is agitated and the pendant drips. */
+  streaming: boolean
+  /** The active model's raw `max_context_length`, used only if the session reports no size. */
+  fallbackContextWindow?: number | null
+  width?: number
+}): JSX.Element {
+  const reduceMotion = useMediaQuery(REDUCE_MOTION_QUERY)
+  const dark = useResolvedTheme() === 'dark'
+  const canvasRef = useRef<HTMLCanvasElement | null>(null)
+  const vialRef = useRef<WaterVialHandle | null>(null)
+  const startLoopRef = useRef<(() => void) | null>(null)
+  const [rendererMode, setRendererMode] = useState<'webgl2' | '2d' | null>(null)
+
+  const reading = useMemo(
+    () => deriveVialReading({ usage, streaming, fallbackContextWindow }),
+    [usage, streaming, fallbackContextWindow],
+  )
+
+  // The core reads this from inside its own frame, so it must be the latest committed
+  // render's values (assigned after commit, never during render).
+  const liveRef = useRef<{ reading: VialReading; dark: boolean }>({ reading, dark })
+  useEffect(() => {
+    liveRef.current = { reading, dark }
+  })
+
+  useEffect(() => {
+    const canvas = canvasRef.current
+    if (!canvas) return
+    const vial = mountPhysicalWaterVial(canvas, {
+      renderer: forcedRenderer(),
+      reduceMotion,
+      showScaleLabels: width >= VIAL_LABEL_MIN_WIDTH,
+      getState: (): VialHostState => {
+        const { reading: current, dark: isDark } = liveRef.current
+        return {
+          isDark,
+          accentTone: 'cobalt',
+          camp: 'gemini',
+          critical: current.fill >= 0.9,
+          fill: current.fill,
+          maxTokens: current.contextWindow ?? 0,
+          streaming: current.streaming,
+        }
+      },
+    })
+    vialRef.current = vial
+    setRendererMode(vial.getDebugState().rendererMode)
+
+    let raf = 0
+    let last = 0
+    let running = false
+    const frame = (now: number): void => {
+      const dt = last === 0 ? 0.016 : (now - last) / 1000
+      last = now
+      vial.step(dt)
+      // A settled surface stops the loop; every activity path calls `start()` again.
+      if (vial.isSettled()) {
+        running = false
+        last = 0
+        raf = 0
+        return
+      }
+      raf = requestAnimationFrame(frame)
+    }
+    const start = (): void => {
+      if (running) return
+      running = true
+      last = 0
+      raf = requestAnimationFrame(frame)
+    }
+    startLoopRef.current = start
+    start()
+
+    return () => {
+      if (raf !== 0) cancelAnimationFrame(raf)
+      startLoopRef.current = null
+      vialRef.current = null
+      vial.dispose()
+    }
+  }, [reduceMotion, width])
+
+  useEffect(() => {
+    vialRef.current?.setTheme(dark)
+    startLoopRef.current?.()
+  }, [dark])
+
+  // Activity -> splash. The comparison runs against the PREVIOUS committed reading, so the
+  // impulse is a function of the transition, not of a re-render.
+  const previousActivityRef = useRef({ tokens: reading.tokens, streaming: reading.streaming })
+  const lastAgitateRef = useRef(0)
+  useEffect(() => {
+    const previous = previousActivityRef.current
+    const next = { tokens: reading.tokens, streaming: reading.streaming }
+    const now = Date.now()
+    const impulse = vialAgitation(previous, next, {
+      sinceLastMs: now - lastAgitateRef.current,
+      reduceMotion,
+    })
+    previousActivityRef.current = next
+    if (impulse <= 0) return
+    lastAgitateRef.current = now
+    vialRef.current?.agitate(impulse)
+    startLoopRef.current?.()
+  }, [reading.tokens, reading.streaming, reduceMotion])
+
+  const percent = reading.contextWindow === null ? null : formatVialPercent(reading.fill)
+  const tokensLabel = reading.tokens === null ? '—' : formatVialTokens(reading.tokens)
+  const windowLabel = reading.contextWindow === null ? '—' : formatVialTokens(reading.contextWindow)
+  const height = Math.round((width * VIAL_DESIGN_HEIGHT) / VIAL_DESIGN_WIDTH)
+
+  return (
+    <div
+      className="flex items-center gap-3"
+      data-vial
+      data-vial-renderer={rendererMode ?? undefined}
+      data-vial-fill={reading.fill.toFixed(3)}
+    >
+      {/* The core owns this canvas' backing store (it sizes it by DPR); we only set the
+          display box, so the tube scales without losing its 96:220 geometry. */}
+      <canvas
+        ref={canvasRef}
+        className="block shrink-0"
+        style={{ width, height }}
+        role="img"
+        aria-label={vialSummary(reading)}
+      />
+      <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5 text-[11px] text-muted-foreground">
+        <span className="uppercase tracking-[0.09em]">context</span>
+        <span className="font-mono tabular-nums text-foreground">{tokensLabel}</span>
+        <span className="font-mono tabular-nums">/ {windowLabel}</span>
+        {percent !== null && <span className="font-mono tabular-nums">{percent}</span>}
+        {reading.windowFromFallback && (
+          <span
+            className="italic"
+            title="The session has not reported its own context window, so this uses the model's configured limit."
+          >
+            model limit
+          </span>
+        )}
+        {reading.streaming && <span className="uppercase tracking-[0.09em]">streaming</span>}
+      </div>
+    </div>
+  )
+}

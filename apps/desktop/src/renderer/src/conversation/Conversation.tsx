@@ -45,6 +45,7 @@ import { useJumpToItem } from './use-jump-to-item'
 import { MessageScroller } from './MessageScroller'
 import { Item } from './items/Item'
 import { UsageBar } from './items/UsageBar'
+import { Vial } from '../vial/Vial'
 import { WorkingRow } from './items/WorkingRow'
 import { Composer } from './Composer'
 import { isSending, useFollowUpQueue } from './follow-up-queue'
@@ -684,6 +685,16 @@ export function Conversation({
             </button>
           </div>
         )}
+
+        {/* ─── Context vial (T2, prism-v1) ────────────────────────────────────────
+            The shallow-water tube, mounted directly above the Composer. Everything it
+            needs is already in `state`: `usage` is the ACP `usage_update {used,size}`
+            pair (size = the EFFECTIVE context window, not the model's raw limit), and
+            `isProcessing` is the turn in flight. The view owns its own canvas and rAF
+            loop (`vial/Vial.tsx`); keep this block to these two props. */}
+        <div className="conv-measure">
+          <Vial usage={state.usage} streaming={state.isProcessing} />
+        </div>
 
         <Composer
           threadId={thread.threadId}
