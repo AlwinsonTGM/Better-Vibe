@@ -40,10 +40,9 @@ import {
  *
  * Keyboard mirrors `ModelDropdown`: base-ui owns open/close, dismissal and returning
  * focus to the chip; `dropdown-nav.ts` owns the cursor; each row is a real
- * `<button role="option">`, so Enter/Space is the platform's activation. The
- * open/close transition uses the theme's own motion tokens and stays plain on
- * purpose — V3's spring layer opts in per surface (`data-prism-effort-panel` is the
- * handle for that pass).
+ * `<button role="option">`, so Enter/Space is the platform's activation. The panel is a
+ * `.bv-glass` surface and arrives on V3's spring (`bv-panel-enter`, from
+ * `motion/motion-tokens.css`), exactly like the model panel's.
  */
 export function EffortControl({
   effort,
@@ -137,14 +136,10 @@ export function EffortControl({
             aria-label="Reasoning effort"
             data-prism-effort-panel
             // Same smoked-glass material as the model panel: it floats over the same
-            // composer, so it must read as the same surface.
-            className={cn(
-              'bv-glass bv-glass--raised w-[min(92vw,220px)] overflow-hidden p-0 outline-none',
-              'origin-[bottom_left] transition-[opacity,transform]',
-              'duration-[var(--bv-dur-2,180ms)] ease-[var(--bv-ease-dominant,cubic-bezier(0.16,1,0.3,1))]',
-              'data-starting-style:translate-y-1 data-starting-style:opacity-0',
-              'data-ending-style:opacity-0',
-            )}
+            // composer, so it must read as the same surface. Open/close is the motion
+            // layer's panel primitive (V3's spring, via `motion/motion-tokens.css`);
+            // it grew down-left from the chip, hence the bottom-left origin.
+            className="bv-glass bv-glass--raised bv-panel-enter w-[min(92vw,220px)] origin-[bottom_left] overflow-hidden p-0 outline-none"
           >
             {/* The prism facet seam (V3 animates it; here it is the panel's key light). */}
             <div className="bv-rim" aria-hidden />
@@ -263,7 +258,7 @@ function EffortRow({
         </span>
         {unsupported && (
           <span className="truncate text-[10px] uppercase tracking-[0.1em] text-muted-foreground">
-            not listed for this model
+            not offered
           </span>
         )}
       </span>

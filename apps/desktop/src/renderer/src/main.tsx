@@ -8,6 +8,12 @@ import { startPrismThemeSync } from './theme/prism-theme'
 import '@fontsource-variable/geist'
 import '@fontsource-variable/geist-mono'
 import './styles.css'
+// The Prism motion layer (V3), imported once for the whole app: the barrel brings its
+// stylesheet along (`--bv-spring-*` tokens, the `off` and reduced-motion collapses) and
+// arms the stored tier on <html> before the first render. Before this import the tokens
+// only existed once Settings had been opened, which is why the theme's own drifting rim
+// used to survive tier `off`.
+import './motion'
 
 async function mountApp(): Promise<void> {
   // Resolve and apply main's confirmed theme while the BrowserWindow is hidden.

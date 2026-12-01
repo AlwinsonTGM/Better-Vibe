@@ -44,8 +44,9 @@ import { isNavKey, nextIndex } from './dropdown-nav'
  * `<button role="option">`, so Enter/Space activation is the platform's, not a
  * re-implementation.
  *
- * The frameless/spring treatment (`prism-v2` V3) layers on the `bv-glass` panel and the
- * `data-prism-dropdown` seam; open/close is plain today on purpose.
+ * The panel is a `.bv-glass` surface and arrives on V3's spring (`bv-panel-enter`, from
+ * `motion/motion-tokens.css`); `data-prism-dropdown` stays the handle for anything that
+ * needs to address it from an e2e run.
  */
 export function ModelDropdown({
   models,
@@ -142,7 +143,13 @@ export function ModelDropdown({
             // Smoked glass from the theme's own primitive (`theme/prism-surfaces.css`):
             // the panel floats over the composer, so it has to read as the same material
             // as the raised surfaces around it rather than as a flat menu.
-            className="bv-glass bv-glass--raised w-[min(92vw,360px)] overflow-hidden p-0 outline-none"
+            //
+            // The open/close is V3's spring, applied through the motion layer's panel
+            // primitive (`motion/motion-tokens.css`) rather than a `transition-*`
+            // utility: `.bv-glass` is unlayered and owns `transition` here, so a
+            // utility's timing would lose. `bv-panel-enter` also gives base-ui an
+            // animation to wait for before it unmounts the popup.
+            className="bv-glass bv-glass--raised bv-panel-enter w-[min(92vw,360px)] origin-[bottom_left] overflow-hidden p-0 outline-none"
           >
             {/* The prism facet seam (V3 animates it; here it is the panel's key light). */}
             <div className="bv-rim" aria-hidden />

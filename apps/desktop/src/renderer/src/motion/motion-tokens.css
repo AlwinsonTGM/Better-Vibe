@@ -47,6 +47,88 @@
   --bv-spring-indicator-duration: 592ms;
 }
 
+/* The `subtle` tier, honoured by CSS-only surfaces: every preset re-points at the flat
+ * 120ms pair the donor uses, so a component that only reads the tokens (no JS, no tier
+ * check of its own) still feels the setting. `off` needs no block — the collapse below
+ * already kills every duration. */
+:root[data-motion='subtle'] {
+  --bv-spring-bouncy-ease: var(--bv-spring-subtle-ease);
+  --bv-spring-bouncy-duration: var(--bv-spring-subtle-duration);
+  --bv-spring-micro-ease: var(--bv-spring-subtle-ease);
+  --bv-spring-micro-duration: var(--bv-spring-subtle-duration);
+  --bv-spring-default-ease: var(--bv-spring-subtle-ease);
+  --bv-spring-default-duration: var(--bv-spring-subtle-duration);
+  --bv-spring-snappy-ease: var(--bv-spring-subtle-ease);
+  --bv-spring-snappy-duration: var(--bv-spring-subtle-duration);
+  --bv-spring-gentle-ease: var(--bv-spring-subtle-ease);
+  --bv-spring-gentle-duration: var(--bv-spring-subtle-duration);
+  --bv-spring-indicator-ease: var(--bv-spring-subtle-ease);
+  --bv-spring-indicator-duration: var(--bv-spring-subtle-duration);
+}
+
+/*
+ * Surface primitives — the springs as they land on real components (V7).
+ *
+ * These are `animation`s rather than `transition`s on purpose: the panels below are
+ * `.bv-glass` surfaces, and `theme/prism-surfaces.css` is unlayered, so its own
+ * `transition` shorthand outranks any `transition-*` utility a zone puts on the same
+ * element. An `animation` cannot be overridden that way, and it is also what lets
+ * base-ui (`useAnimationsFinished` → `getAnimations()`) hold a popup mounted until its
+ * exit has played.
+ *
+ * Both halves collapse at tier `off` and under `prefers-reduced-motion` through the
+ * guards at the bottom of this file — a consumer must not re-check either.
+ */
+@keyframes bvPanelEnter {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes bvPanelExit {
+  from {
+    opacity: 1;
+    transform: none;
+  }
+  to {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+}
+
+/* Menus and the composer's popovers arrive on the donor's everyday spring. */
+.bv-panel-enter {
+  animation: bvPanelEnter var(--bv-spring-default-duration) var(--bv-spring-default-ease);
+}
+
+/* A dismissal is faster than an arrival — the `subtle` pair — so closing a menu never
+ * waits for a 779 ms spring to settle. */
+.bv-panel-enter[data-ending-style] {
+  animation: bvPanelExit var(--bv-spring-subtle-duration) var(--bv-spring-subtle-ease) both;
+}
+
+/* A conversation column arrives the same way when the strip loads another Thread into
+ * it. No scale: the column fills the pane, so only the lift and the fade are legible. */
+@keyframes bvPaneEnter {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.bv-pane-enter {
+  animation: bvPaneEnter var(--bv-spring-default-duration) var(--bv-spring-default-ease);
+}
+
 /*
  * Tier `off` — the user asked for no motion, so no motion happens: every transition,
  * animation, smooth scroll and caret blink in the document collapses to a single

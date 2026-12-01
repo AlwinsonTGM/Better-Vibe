@@ -158,6 +158,10 @@ export function ConnectedWorkspace({
           }}
           className={cn(
             'flex h-full min-h-0 min-w-0 flex-1 flex-col gap-3 p-6 outline-none',
+            // The column arrives on Prism's everyday spring (`motion-tokens.css`): the
+            // section is keyed by `conversationKey`, so loading another Thread into this
+            // column remounts it and the arrival plays — that is the tab switch's motion.
+            'bv-pane-enter',
             // One seam between the columns, and an accent seam around the focused one:
             // in split view the active column must be readable at a glance.
             panes.indexOf(pane) > 0 && 'border-l border-border',

@@ -5,7 +5,8 @@
  *
  * The design tokens come along with this import (`motion-tokens.css`), so a zone never has
  * to touch `styles.css` to animate. Importing this module also paints the stored tier onto
- * the document root; V7 may call `startMotionSync` from `main.tsx` once it owns that wiring.
+ * the document root as a side effect, so `main.tsx` imports it once at boot (V7) and every
+ * surface has the tokens and the tier from the first render on.
  */
 
 import './motion-tokens.css'
@@ -54,7 +55,6 @@ export {
   MOTION_TIER_OPTIONS,
   applyMotionTier,
   getMotionTier,
-  isMotionEnabled,
   isMotionTier,
   motionTierOption,
   parseMotionTier,

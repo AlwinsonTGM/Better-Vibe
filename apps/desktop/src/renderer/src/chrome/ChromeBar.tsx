@@ -71,6 +71,7 @@ export function ChromeBar({
   rows,
   panes = [],
   collapsed,
+  sidebarExpands = null,
   onSelectThread,
   onToggleSidebar,
   onNewThread,
@@ -101,6 +102,13 @@ export function ChromeBar({
   panes?: readonly string[]
   /** Whether the left sidebar is collapsed — the toggle's state + label. */
   collapsed: boolean
+  /**
+   * Whether the toggle will EXPAND the sidebar, when the shell resolved that for
+   * itself (`shell/sidebar-responsive.ts` → `sidebarToggleExpands`). A narrow window
+   * with the peek overlay open is `collapsed` yet the toggle CLOSES it, so the label
+   * cannot be derived from `collapsed` alone. Falls back to `!collapsed`.
+   */
+  sidebarExpands?: boolean | null
   /** Open a Thread from the strip: focuses its column, or loads the focused one. */
   onSelectThread: (workspaceId: string, threadId: string) => void
   /** Collapse/expand the sidebar (App's own toggle). Disabled when not provided. */
@@ -147,7 +155,7 @@ export function ChromeBar({
     panes,
   })
   const splitOpen = panes.length > 1
-
+  const expandsSidebar = sidebarExpands ?? !collapsed
 
   /**
    * Double-click the (non-interactive) bar background to toggle maximize. Windows does
@@ -190,8 +198,8 @@ export function ChromeBar({
         >
           <IconButton
             size="icon-sm"
-            aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-            title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            aria-label={expandsSidebar ? 'Expand sidebar' : 'Collapse sidebar'}
+            title={expandsSidebar ? 'Expand sidebar' : 'Collapse sidebar'}
             disabled={!onToggleSidebar}
             onClick={onToggleSidebar}
           >
@@ -391,7 +399,11 @@ function TabStrip({
             onKeyDown={(event) => onTabKeyDown(event, tab.threadId)}
             className={cn(
               'group flex h-7.5 max-w-[168px] min-w-0 items-center gap-1.5 px-2.5 text-[12px] outline-none',
-              'transition-colors duration-[var(--bv-dur-2)] ease-[var(--bv-ease-standard)]',
+              // Tab state on the motion tokens (V7): `snappy` is the donor's segmented
+              // control spring. The ACTIVE tab is a `.bv-glass` surface, whose own
+              // unlayered recipe keeps its colour transition; this pair is what the
+              // inactive and hover states — and the strip's whole feel — run on.
+              'transition-colors duration-[var(--bv-spring-snappy-duration)] ease-[var(--bv-spring-snappy-ease)]',
               'rounded-[var(--bv-v2-r-sm)] focus-visible:ring-2 focus-visible:ring-primary/40',
               tab.active
                 ? 'bv-glass text-foreground'
@@ -598,7 +610,9 @@ function WindowControlButton({
       onMouseLeave={() => setHover(false)}
       className={cn(
         'flex h-11 w-11 items-center justify-center text-muted-foreground outline-none',
-        'transition-colors duration-[var(--bv-dur-1)] ease-[var(--bv-ease-standard)]',
+        // Window verbs on the motion tokens (V7): `micro` — the donor's small, quick
+        // spring for glyphs and their buttons.
+        'transition-colors duration-[var(--bv-spring-micro-duration)] ease-[var(--bv-spring-micro-ease)]',
         'focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-inset',
         destructive
           ? hover && 'bg-destructive text-destructive-foreground'
