@@ -201,8 +201,15 @@ export function Vial({
         <VialUnavailable width={width} height={height} reason={failure} />
       ) : (
         /* The core owns this canvas' backing store (it sizes it by DPR); we only set the
-           display box, so the tube scales without losing its 96:220 geometry. */
+           display box, so the tube scales without losing its 96:220 geometry.
+           Keyed on `reduceMotion`: the mount effect re-runs when that veto flips, and
+           re-mounting the core onto a canvas that already owns a context fails (a
+           shader error, then B1's permanent `unavailable` state) — so the toggle gets a
+           FRESH node instead. Without the key, turning on reduce-motion killed the vial
+           for the rest of the session, which is exactly backwards for the user who
+           needs it. */
         <canvas
+          key={reduceMotion ? 'reduced' : 'motion'}
           ref={canvasRef}
           className="block shrink-0"
           style={{ width, height }}

@@ -110,7 +110,9 @@ export function ModelDropdown({
       <BasePopover.Trigger
         disabled={disabled}
         aria-label="Model"
-        title="Model"
+        // The current model, so an icon-only chip (below 600px of composer width —
+        // the split-view column) still NAMES what the session is running.
+        title={currentLabel ? `Model: ${currentLabel}` : 'Model'}
         data-prism-model-chip
         className={cn(
           'inline-flex min-w-0 items-center gap-1.5 rounded-lg px-1.5 py-1 text-sm text-foreground outline-none transition-colors @max-[480px]:gap-1',
@@ -120,7 +122,7 @@ export function ModelDropdown({
         )}
       >
         <Cpu className="size-4 text-muted-foreground" aria-hidden />
-        <span className="min-w-0 truncate font-medium @max-[480px]:hidden">
+        <span className="min-w-0 truncate font-medium @max-[600px]:hidden">
           {currentLabel ?? models.currentModelId}
         </span>
         <ChevronDown className="size-3.5 text-muted-foreground" aria-hidden />

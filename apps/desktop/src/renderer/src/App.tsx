@@ -939,10 +939,20 @@ export function App(): JSX.Element {
     // persisted cursor.
     const liveIds = wts?.live ?? new Set([conn.threadId])
     const slotIds = panesOf(workspaceThreads, conn.workspaceId)
-    const paneIds = slotIds.length > 0 ? slotIds : [activeId]
-    const focusedId = paneIds.includes(activeId) ? activeId : paneIds[0]
-    const panes: ConversationPane[] = paneIds.map((threadId) => {
-      const thread = metas.find((meta) => meta.id === threadId) ?? synthConnectionMeta(conn)
+    const focusedId = slotIds.includes(activeId) ? activeId : (slotIds[0] ?? activeId)
+    // Resolve the slots to Threads, ONCE per id: a slot whose Thread cannot be found
+    // is dropped rather than substituted, because substituting the connection's
+    // primary Thread would mount the same session in two columns (one conversation,
+    // two composers, two live reducers on one ACP session). An empty result falls
+    // back to that primary Thread, so the outlet is never blank.
+    const resolved: ThreadMeta[] = []
+    for (const threadId of slotIds.length > 0 ? slotIds : [activeId]) {
+      if (resolved.some((meta) => meta.id === threadId)) continue
+      const thread = metas.find((meta) => meta.id === threadId)
+      if (thread) resolved.push(thread)
+    }
+    if (resolved.length === 0) resolved.push(synthConnectionMeta(conn))
+    const panes: ConversationPane[] = resolved.map((thread) => {
       const bot = botIdentityFor(thread.id)
       return {
         thread,
@@ -957,6 +967,9 @@ export function App(): JSX.Element {
         conversationKey: conversationViewKey(thread.id, conversationEpochs),
       }
     })
+    // Exactly one column is focused: if the focused slot was the one dropped above,
+    // the first surviving column takes it (never zero, never two).
+    if (!panes.some((pane) => pane.focused)) panes[0].focused = true
 
     function setThreadConfig(
       threadId: string,

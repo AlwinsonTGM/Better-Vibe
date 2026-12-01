@@ -94,6 +94,123 @@ test('live: connect on the fake agent, stream a turn, open the side panel', asyn
   }
 })
 
+test('live: two sessions side by side, each streaming its own turn (V6)', async () => {
+  const userData = await seedProfile({ thread: false })
+  const { app, page } = await launch(userData, FAKE_ENV)
+  try {
+    await page.getByText('seeded-project').hover()
+    await page.getByLabel('New thread in seeded-project').click()
+    await expect(page.getByText('connected')).toBeVisible()
+
+    // One column to start with; splitting opens a SECOND session beside it.
+    await expect(page.locator('[data-pane-slot]')).toHaveCount(1)
+    await page.getByLabel('Split view').click()
+    await expect(page.locator('[data-pane-slot]')).toHaveCount(2)
+    const leftPane = page.locator('[data-pane-slot="0"]')
+    const rightPane = page.locator('[data-pane-slot="1"]')
+    // The new column takes focus, so the next prompt can only go to it.
+    await expect(rightPane).toHaveAttribute('data-pane-focused', 'true')
+    await expect(leftPane).not.toHaveAttribute('data-pane-focused', 'true')
+    // …and the strip is a real tab widget: two tabs, one current, one tab stop.
+    await expect(page.getByRole('tab')).toHaveCount(2)
+    await expect(page.getByRole('tab', { selected: true })).toHaveCount(1)
+    await expect(page.locator('[role="tablist"] [role="tab"][tabindex="0"]')).toHaveCount(1)
+    // Each pane is the tabpanel its tab controls.
+    const panelId = await page.getByRole('tab', { selected: true }).getAttribute('aria-controls')
+    await expect(page.locator(`#${panelId}`)).toHaveCount(1)
+
+    // Prompt the LEFT column (focus follows the click, not the layout).
+    await leftPane.getByRole('textbox', { name: 'Ask anything…' }).click()
+    await expect(leftPane).toHaveAttribute('data-pane-focused', 'true')
+    await leftPane.getByRole('textbox', { name: 'Ask anything…' }).fill('Left pane question')
+    await leftPane.getByLabel('Send message').click()
+    await expect(leftPane.getByLabel('Stop turn')).toBeHidden()
+
+    // Prompt the RIGHT column with a DIFFERENT prompt.
+    await rightPane.getByRole('textbox', { name: 'Ask anything…' }).fill('Right pane question')
+    await rightPane.getByLabel('Send message').click()
+    await expect(rightPane.getByLabel('Stop turn')).toBeHidden()
+
+    // Two real sessions on one agent: each transcript holds ONLY its own prompt, and
+    // each column carries its own vial reading and its own companion.
+    await expect(leftPane.getByText('Left pane question', { exact: true })).toBeVisible()
+    await expect(leftPane.getByText('Right pane question', { exact: true })).toHaveCount(0)
+    await expect(rightPane.getByText('Right pane question', { exact: true })).toBeVisible()
+    await expect(rightPane.getByText('Left pane question', { exact: true })).toHaveCount(0)
+    await expect(leftPane.getByText('pin it to the pixel')).toBeVisible()
+    await expect(rightPane.getByText('pin it to the pixel')).toBeVisible()
+    await expect(leftPane.locator('[data-vial-window-source]')).toHaveCount(1)
+    await expect(rightPane.locator('[data-vial-window-source]')).toHaveCount(1)
+    await expect(leftPane.locator('[data-companion]')).toHaveCount(1)
+    await expect(rightPane.locator('[data-companion]')).toHaveCount(1)
+    // The companions tick a canvas every 100ms, which no screenshot stabiliser can pin;
+    // the OS reduced-motion veto is what makes them hold one pose (V4's own path), so
+    // the BASELINE is captured with motion vetoed and restored right after. This is a
+    // layout pin, not a motion one.
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await expect(leftPane.locator('[data-companion-motion="static"]')).toHaveCount(1)
+    await expect(rightPane.locator('[data-companion-motion="static"]')).toHaveCount(1)
+    await expect(page).toHaveScreenshot('live-split.png')
+    await page.emulateMedia({ reducedMotion: null })
+
+    // The strip focuses columns; the layout does NOT re-order around the focus.
+    const rightTabId = await page.getByRole('tab').nth(1).getAttribute('id')
+    await page.getByRole('tab').nth(1).click()
+    await expect(rightPane).toHaveAttribute('data-pane-focused', 'true')
+    await expect(page.getByRole('tab', { selected: true })).toHaveAttribute('id', rightTabId ?? '')
+    await page.getByRole('tab').nth(0).click()
+    await expect(leftPane).toHaveAttribute('data-pane-focused', 'true')
+    await expect(leftPane.getByText('Left pane question', { exact: true })).toBeVisible()
+
+    // Merging collapses onto the FOCUSED column; the other session stays a tab.
+    await page.getByLabel('Merge panes').click()
+    await expect(page.locator('[data-pane-slot]')).toHaveCount(1)
+    await expect(page.locator('[data-pane-slot="0"]')).toContainText('Left pane question')
+    await expect(page.getByRole('tab')).toHaveCount(2)
+  } finally {
+    await app.close()
+  }
+})
+
+test('live: an approval request routes to the pane that owns it (V6)', async () => {
+  const userData = await seedProfile({ thread: false })
+  const { app, page } = await launch(userData, fakeAgentEnv({ VIBE_MISTRO_FAKE_PERMISSION_TRIGGER: '[permission]' }))
+  try {
+    await page.getByText('seeded-project').hover()
+    await page.getByLabel('New thread in seeded-project').click()
+    await expect(page.getByText('connected')).toBeVisible()
+    await page.getByLabel('Split view').click()
+    await expect(page.locator('[data-pane-slot]')).toHaveCount(2)
+    const leftPane = page.locator('[data-pane-slot="0"]')
+    const rightPane = page.locator('[data-pane-slot="1"]')
+
+    // The left column's turn blocks on a Permission request…
+    await leftPane.getByRole('textbox', { name: 'Ask anything…' }).click()
+    await leftPane.getByRole('textbox', { name: 'Ask anything…' }).fill('Left needs [permission]')
+    await leftPane.getByLabel('Send message').click()
+    await expect(leftPane.getByText(/Permission request/)).toBeVisible()
+
+    // …while the RIGHT column runs an ordinary turn to completion beside it.
+    await rightPane.getByRole('textbox', { name: 'Ask anything…' }).fill('Right pane question')
+    await rightPane.getByLabel('Send message').click()
+    await expect(rightPane.getByLabel('Stop turn')).toBeHidden()
+    await expect(rightPane.getByText('pin it to the pixel')).toBeVisible()
+
+    // The request belongs to ONE pane: it is answered there, never mirrored.
+    await expect(rightPane.getByText(/Permission request/)).toHaveCount(0)
+    await expect(leftPane.getByLabel('Stop turn')).toBeVisible()
+    await leftPane.getByRole('button', { name: 'Allow once' }).click()
+    // The settled row keeps its label but loses its options; the turn then completes.
+    await expect(leftPane.getByRole('button', { name: 'Allow once' })).toHaveCount(0)
+    await expect(leftPane.getByLabel('Stop turn')).toBeHidden()
+    await expect(leftPane.getByText('pin it to the pixel')).toBeVisible()
+    // Answering the left pane's request left the right pane's settled turn untouched.
+    await expect(rightPane.getByText('Right pane question', { exact: true })).toBeVisible()
+  } finally {
+    await app.close()
+  }
+})
+
 test('live: ask about an agent Message selection in a new Side Thread', async () => {
   const userData = await seedProfile({ thread: false })
   const { app, page } = await launch(userData, FAKE_ENV)

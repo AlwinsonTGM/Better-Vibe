@@ -109,7 +109,9 @@ export function EffortControl({
       <BasePopover.Trigger
         disabled={disabled}
         aria-label="Reasoning effort"
-        title="Reasoning effort"
+        // The current level rides the tooltip too: below 600px of composer width the
+        // label hides (a split-view column), and the chip must still name its level.
+        title={`Reasoning effort: ${label}`}
         data-prism-effort-chip
         className={cn(
           'inline-flex min-w-0 items-center gap-1.5 rounded-lg px-1.5 py-1 text-sm text-foreground outline-none transition-colors @max-[480px]:gap-1',
@@ -119,7 +121,7 @@ export function EffortControl({
         )}
       >
         <Sliders className="size-4 text-muted-foreground" aria-hidden />
-        <span className="min-w-0 truncate font-medium @max-[480px]:hidden">{label}</span>
+        <span className="min-w-0 truncate font-medium @max-[600px]:hidden">{label}</span>
         <ChevronDown className="size-3.5 text-muted-foreground" aria-hidden />
       </BasePopover.Trigger>
       <BasePopover.Portal>
