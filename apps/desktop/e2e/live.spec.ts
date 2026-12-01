@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { assertBuilt, FAKE_AGENT_BIN, launch, seedProfile } from './launch'
+import { assertBuilt, fakeAgentEnv, launch, seedProfile } from './launch'
 
 /**
  * Visual smoke suite (slice 2): the LIVE conversation states, driven against the
@@ -14,10 +14,7 @@ import { assertBuilt, FAKE_AGENT_BIN, launch, seedProfile } from './launch'
  * "Working for Ns" timer in frame).
  */
 
-const FAKE_ENV = {
-  VIBE_MISTRO_SKIP_SHELL_ENV: '1',
-  PATH: `${FAKE_AGENT_BIN}:${process.env.PATH ?? ''}`,
-}
+const FAKE_ENV = fakeAgentEnv()
 
 test.beforeAll(() => {
   assertBuilt()

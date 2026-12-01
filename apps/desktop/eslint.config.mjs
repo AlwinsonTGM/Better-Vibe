@@ -50,6 +50,10 @@ export default tseslint.config(
 
   // Renderer runs in the browser; React 19 (no react-in-jsx-scope needed).
   //
+  // `.js` is included because the vendored donor renderers under
+  // `src/renderer/src/vial/` are plain ES modules that run in the same browser
+  // context; without this they would be linted with no globals at all.
+  //
   // We register eslint-plugin-react-hooks manually and enable just the two
   // classic, high-signal rules. v7's `recommended` preset also turns on a large
   // batch of experimental React Compiler rules (purity, immutability,
@@ -57,7 +61,7 @@ export default tseslint.config(
   // those is a possible follow-up. Its `recommended` configs are also still in
   // legacy eslintrc (array-`plugins`) format and don't drop into flat config.
   {
-    files: ['src/renderer/**/*.{ts,tsx}'],
+    files: ['src/renderer/**/*.{ts,tsx,js,mjs}'],
     plugins: { 'react-hooks': reactHooks },
     languageOptions: {
       globals: { ...globals.browser },
@@ -65,6 +69,19 @@ export default tseslint.config(
     rules: {
       'react-hooks/rules-of-hooks': 'error',
       'react-hooks/exhaustive-deps': 'warn',
+    },
+  },
+
+  // Vendored donor code (Obsidian Prism, GPL-3.0-only — see the file's own NOTICE).
+  // It is kept as close to upstream as the port allows, so the donor's own style
+  // (`catch {}`, a couple of values it no longer reads, one-letter locals) is NOT
+  // ours to reformat: the modification list in
+  // `docs/licenses/obsidian-prism/MODIFICATIONS.md` stays the only diff.
+  {
+    files: ['src/renderer/src/vial/vial-core.js'],
+    rules: {
+      'no-empty': 'off',
+      '@typescript-eslint/no-unused-vars': 'off',
     },
   },
 

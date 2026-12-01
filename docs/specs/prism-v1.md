@@ -1,6 +1,6 @@
 # Better-Vibe v1 — an Obsidian Prism–style frontend for Mistral Vibe
 
-Status: **build in progress** · Branch: `feature/prism-v1` · License: GPL-3.0 (repo root)
+Status: **v1 complete (T0–T4 landed, not yet pushed)** · Branch: `feature/prism-v1` · License: GPL-3.0 (repo root)
 
 ## Goal
 

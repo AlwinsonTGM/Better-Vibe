@@ -1,4 +1,4 @@
-import type { ResolvedTheme, ThemePreference } from '../../shared/ipc'
+import type { ResolvedTheme, ThemePalette, ThemePreference } from '../../shared/ipc'
 
 /** Resolve `system` through Electron's current OS appearance. */
 export function resolveTheme(
@@ -10,13 +10,25 @@ export function resolveTheme(
 }
 
 /**
- * BrowserWindow paints this colour before and behind the renderer. Keep these
- * literals aligned with the default Prism quadrant's canvas: Obsidian Dark
- * (#0e0e11, theme/prism-tokens.css) and its daylight sibling Daylight Crystal
- * (#f4f7fb). A non-default palette can only differ here in the strip the renderer
- * does not cover, which is why these two are the only literals main owns.
+ * BrowserWindow paints this colour before and behind the renderer, so it has to be
+ * the canvas of the quadrant the renderer is painting — otherwise a resize shows a
+ * one-frame strip of the wrong palette. The renderer reports its family over
+ * `theme:palette` as soon as it arms (before the window is revealed), which is what
+ * keeps this in step; these literals are therefore the only palette values main owns.
+ *
+ * They are the donor quadrants' canvas colours (`--bv-surface-0` of each block in
+ * `renderer/src/theme/prism-tokens.css`, which is also what `PaletteControl`
+ * previews). `e2e/prism-theme.spec.ts` pins the CSS side of each pair; a drift here
+ * shows up as a wrong-coloured seam rather than a failed render, so change both
+ * together.
  */
-export const THEME_BACKGROUND: Record<ResolvedTheme, string> = {
-  light: '#f4f7fb',
-  dark: '#0e0e11',
+export const PRISM_CANVAS: Record<ThemePalette, Record<ResolvedTheme, string>> = {
+  obsidian: { dark: '#0e0e11', light: '#f4f7fb' },
+  titanium: { dark: '#0b0d14', light: '#f6f7fb' },
+  warm: { dark: '#141413', light: '#f6f4ee' },
+}
+
+/** The window background for one palette quadrant. Total: every palette is listed. */
+export function themeBackground(palette: ThemePalette, resolved: ResolvedTheme): string {
+  return PRISM_CANVAS[palette][resolved]
 }

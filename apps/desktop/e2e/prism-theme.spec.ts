@@ -1,7 +1,7 @@
 import { mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type ElectronApplication, type Page } from '@playwright/test'
 import { assertBuilt, launch } from './launch'
 
 /**
@@ -42,6 +42,21 @@ async function openAppearance(page: Page): Promise<void> {
   await expect(page.getByRole('heading', { name: 'Appearance' })).toBeVisible()
 }
 
+/**
+ * The window's OWN background colour — what shows in a resize seam before the renderer
+ * repaints. It is main-side state, so it is read from the main process, not the DOM:
+ * the renderer reports its palette over `theme:palette` and main paints the quadrant's
+ * canvas. A mismatch is the 1-frame wrong-colour strip this asserts against.
+ */
+async function windowBackground(app: ElectronApplication): Promise<string> {
+  const hex = await app.evaluate(({ BrowserWindow }) => {
+    const win = BrowserWindow.getAllWindows()[0]
+    return win ? win.getBackgroundColor() : ''
+  })
+  const [r, g, b] = [1, 3, 5].map((offset) => Number.parseInt(hex.slice(offset, offset + 2), 16))
+  return `rgb(${r}, ${g}, ${b})`
+}
+
 /** The family's settings-tile label (the button's accessible name). */
 const FAMILY_LABEL = { obsidian: 'Obsidian', titanium: 'Titanium', warm: 'Warm' } as const
 
@@ -66,6 +81,9 @@ test('first launch boots obsidian/dark, and all six quadrants switch live and pe
       await expect(first.page.locator('html')).toHaveAttribute('data-theme', 'dark')
       await expect.poll(() => paintedBackground(first.page, 'canvas')).toBe(QUADRANTS[family].dark[0])
       await expect.poll(() => paintedBackground(first.page, 'sidebar')).toBe(QUADRANTS[family].dark[1])
+      // The window BEHIND the renderer must be the same quadrant: this is the seam that
+      // used to show a strip of obsidian on a titanium/warm window during a resize.
+      await expect.poll(() => windowBackground(first.app)).toBe(QUADRANTS[family].dark[0])
 
       await first.page.getByRole('button', { name: 'Light', exact: true }).click()
       await expect(first.page.locator('html')).toHaveAttribute('data-theme', 'light')

@@ -53,7 +53,11 @@ import {
   type TranscriptEntryEvent,
   type AppUpdateStatusEvent,
   isThemePreference,
+  isThemePalette,
+  DEFAULT_THEME_PALETTE,
   type SetThemeArgs,
+  type SetThemePaletteArgs,
+  type ThemePalette,
   type ThemePreference,
   type ThemeState,
 } from '../shared/ipc'
@@ -128,7 +132,7 @@ import { FilesListCache, shouldInvalidateFilesCacheOnGitStatus } from './files/c
 import { clampWebviewAttachment } from './browser/webview-clamp'
 import { safeExternalUrl } from './files/safe-external-url'
 import { APP_DISPLAY_NAME, buildMenuTemplate } from './app-menu'
-import { resolveTheme, THEME_BACKGROUND } from './theme/resolve-theme'
+import { resolveTheme, themeBackground } from './theme/resolve-theme'
 import {
   DEFAULT_THEME_PREFERENCE,
   ThemePreferenceStore,
@@ -300,10 +304,16 @@ let appUpdaterEnabled = false
  * Main owns theme preference and resolution so the first BrowserWindow can paint
  * the correct background before its renderer exists. `nativeTheme.themeSource`
  * is intentionally never changed; system appearance is read, not overridden.
+ *
+ * `palette` is the one part of the theme the renderer owns (the Prism family, in
+ * localStorage): it is reported over `theme:palette` before the window is revealed,
+ * because the window's own background colour has to match the quadrant the renderer
+ * paints or a resize shows a strip of the wrong palette.
  */
 let themeState: ThemeState = {
   preference: DEFAULT_THEME_PREFERENCE,
   resolved: 'light',
+  palette: DEFAULT_THEME_PALETTE,
 }
 let themeStore: ThemePreferenceStore | null = null
 
@@ -312,13 +322,28 @@ function applyThemePreference(preference: ThemePreference): ThemeState {
   const resolved = resolveTheme(preference, nativeTheme.shouldUseDarkColors)
   const resolvedChanged = resolved !== themeState.resolved
   const changed = resolvedChanged || preference !== themeState.preference
-  themeState = { preference, resolved }
+  themeState = { ...themeState, preference, resolved }
 
   if (changed) {
     for (const win of BrowserWindow.getAllWindows()) {
-      if (resolvedChanged) win.setBackgroundColor(THEME_BACKGROUND[resolved])
+      if (resolvedChanged) win.setBackgroundColor(themeBackground(themeState.palette, resolved))
       if (!win.webContents.isDestroyed()) win.webContents.send(IPC.themeStatus, themeState)
     }
+  }
+  return themeState
+}
+
+/**
+ * Record the renderer's palette family and repaint every window's background with
+ * that quadrant's canvas. Main persists nothing here: the renderer re-reports the
+ * family on every launch, before it asks for the window to be shown.
+ */
+function applyThemePalette(palette: ThemePalette): ThemeState {
+  if (palette === themeState.palette) return themeState
+  themeState = { ...themeState, palette }
+  for (const win of BrowserWindow.getAllWindows()) {
+    win.setBackgroundColor(themeBackground(palette, themeState.resolved))
+    if (!win.webContents.isDestroyed()) win.webContents.send(IPC.themeStatus, themeState)
   }
   return themeState
 }
@@ -761,7 +786,7 @@ function createWindow(): void {
     minWidth: 900,
     minHeight: 600,
     show: false,
-    backgroundColor: THEME_BACKGROUND[themeState.resolved],
+    backgroundColor: themeBackground(themeState.palette, themeState.resolved),
     titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
     ...(process.platform === 'darwin' ? {} : { icon: APP_ICON_PNG }),
     webPreferences: {
@@ -972,6 +997,13 @@ function registerIpc(deps: MainDeps): void {
     const next = applyThemePreference(args.preference)
     void themeStore?.save(next.preference)
     return next
+  })
+
+  // The renderer owns the Prism family (localStorage); main only needs it to paint the
+  // window behind the renderer. Sent on arm and on every family change.
+  ipcMain.handle(IPC.themePalette, (_event, args: SetThemePaletteArgs): ThemeState => {
+    if (!isThemePalette(args?.palette)) return themeState
+    return applyThemePalette(args.palette)
   })
 
   // The renderer applies the confirmed root theme before mounting. Showing only

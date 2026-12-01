@@ -9,9 +9,10 @@ import {
 } from 'react'
 import { Popover as BasePopover } from '@base-ui/react/popover'
 import { Check, ChevronDown, Cpu } from 'lucide-react'
-import type { ModelCatalogEntry, ThreadModels } from '../../../shared/ipc'
+import type { ThreadModels } from '../../../shared/ipc'
 import { cn } from '../lib/utils'
-import { buildPickerModels, formatContextWindow } from './catalog-merge'
+import { buildPickerModels, describeContextWindow, formatContextWindow } from './catalog-merge'
+import { loadModelCatalog, useModelCatalog } from './catalog-store'
 import { placeModels, sortTiles, type PickerTile } from './placement'
 import { PERIODIC_ROWS, PERIODIC_SLOTS } from './periodic-table'
 import { isNavKey, nextTileIndex } from './tile-nav'
@@ -33,21 +34,11 @@ import { isNavKey, nextTileIndex } from './tile-nav'
  *
  * Tile captions (context windows) come from the on-disk catalogue over IPC
  * (`modelCatalog:list`), loaded once per app session and shared: a session keeps its
- * own model list, so a failed read just means no captions, never an empty grid.
+ * own list, so a failed read just means no captions, never an empty grid. The caption
+ * is the window the SESSION counts against (`usage_update.size`, passed in as
+ * `sessionWindow`) capped by the model's own maximum — one story with the vial and the
+ * usage bar, which gauge the same number.
  */
-
-/** One fetch per app session, shared by every composer (drafts included). */
-let catalogRequest: Promise<ModelCatalogEntry[]> | null = null
-
-function loadModelCatalog(): Promise<ModelCatalogEntry[]> {
-  if (!catalogRequest) {
-    catalogRequest = window.api
-      .modelCatalogList()
-      .then((result) => result.entries)
-      .catch(() => [])
-  }
-  return catalogRequest
-}
 
 /**
  * The trigger chip + the grid. Rendered from the composer's control row in place of a
@@ -55,30 +46,32 @@ function loadModelCatalog(): Promise<ModelCatalogEntry[]> {
  */
 export function ModelSelector({
   models,
+  sessionWindow = null,
   disabled,
   onSelect,
 }: {
   models: ThreadModels
+  /** The session's effective context window (`usage_update.size`), when it has said. */
+  sessionWindow?: number | null
   disabled: boolean
   onSelect: (modelId: string) => void
 }): JSX.Element {
   const [open, setOpen] = useState(false)
-  const [catalog, setCatalog] = useState<ModelCatalogEntry[]>([])
+  const catalog = useModelCatalog()
   const [focused, setFocused] = useState(0)
   const [previewIndex, setPreviewIndex] = useState<number | null>(null)
   const tileRefs = useRef<(HTMLButtonElement | null)[]>([])
 
+  // Warm the shared catalogue once per app session; the hook above repaints when it
+  // lands. Both the picker and the vial's fallback read the same store.
   useEffect(() => {
-    let live = true
-    void loadModelCatalog().then((entries) => {
-      if (live) setCatalog(entries)
-    })
-    return () => {
-      live = false
-    }
+    void loadModelCatalog()
   }, [])
 
-  const pickerModels = useMemo(() => buildPickerModels(models, catalog), [models, catalog])
+  const pickerModels = useMemo(
+    () => buildPickerModels(models, catalog, sessionWindow),
+    [models, catalog, sessionWindow],
+  )
   const tiles = useMemo(() => sortTiles(placeModels(pickerModels)), [pickerModels])
   const placed = useMemo(() => new Set(tiles.map((tile) => tile.model.id)), [tiles])
   const unplaced = pickerModels.filter((model) => !placed.has(model.id))
@@ -150,7 +143,10 @@ export function ModelSelector({
         >
           <BasePopover.Popup
             aria-label="Pick a model"
-            className="w-[min(94vw,780px)] rounded-lg border border-border bg-card p-2 shadow-lg outline-none"
+            // Smoked glass, from the theme's own primitive (`theme/prism-surfaces.css`):
+            // the grid floats over the composer, so it has to read as the same material
+            // as the raised surfaces around it rather than as a flat panel.
+            className="bv-glass bv-glass--raised w-[min(94vw,780px)] p-2 outline-none"
           >
             <div
               role="radiogroup"
@@ -208,7 +204,7 @@ export function ModelSelector({
                   {preview
                     ? [
                         preview.model.family.label,
-                        formatContextWindow(preview.model.contextWindow) ?? null,
+                        describeContextWindow(preview.model.contextWindow, preview.model.windowSource),
                         preview.model.current ? 'active' : null,
                       ]
                         .filter(Boolean)
@@ -216,7 +212,11 @@ export function ModelSelector({
                     : 'No model advertised by this session'}
                 </p>
                 <p className="max-w-full truncate text-[10px] text-muted-foreground/80">
-                  {preview?.model.family.blurb ?? ''}
+                  {/* The duplicate the session advertises twice (catalogue id + the
+                      config.toml alias): both stay pickable, but say which is which. */}
+                  {preview?.model.aliasOf
+                    ? `${preview.model.id} — alias of ${preview.model.aliasOf}`
+                    : (preview?.model.family.blurb ?? '')}
                 </p>
                 {/* Phase 2: the effort/thinking slider mounts here (one slot, one
                     child — it must not reshape the table). */}
@@ -246,6 +246,9 @@ export function ModelSelector({
             )}
             <p className="mt-1 px-1 text-[10px] text-muted-foreground">
               Arrows move · Enter picks · Esc closes
+              {/* Only say it when it is true: before the session reports its window
+                  the captions ARE the provider maxima, and the vial says so too. */}
+              {sessionWindow === null && ' · captions are model maximums'}
             </p>
           </BasePopover.Popup>
         </BasePopover.Positioner>
@@ -259,6 +262,10 @@ export function ModelSelector({
  * mass line), and a hairline selected state. Native `<button>` + `role="radio"`, so
  * keyboard and screen readers get the behaviour from the platform rather than from a
  * re-implementation.
+ *
+ * A tile that is a secondary name for a model the session also advertises under its
+ * canonical id gets a corner dot: the grid shows both (they are separate wire values),
+ * and the dot is what stops the duplicate reading as a rendering fault.
  */
 function ModelTile({
   tile,
@@ -277,20 +284,28 @@ function ModelTile({
   onPreview: () => void
   onSelect: () => void
 }): JSX.Element {
+  const windowLabel = describeContextWindow(tile.model.contextWindow, tile.model.windowSource)
   return (
     <button
       ref={buttonRef}
       type="button"
       role="radio"
       aria-checked={tile.model.current}
-      aria-label={`${tile.model.name} (${tile.model.family.label})`}
-      title={`${tile.model.name} · ${tile.model.family.label}${caption ? ` · ${caption} context` : ''}`}
+      aria-label={`${tile.model.name} (${tile.model.family.label})${tile.model.aliasOf ? `, alias of ${tile.model.aliasOf}` : ''}`}
+      title={[
+        `${tile.model.name} · ${tile.model.family.label}`,
+        windowLabel ? `${windowLabel} context` : null,
+        `id ${tile.model.id}`,
+        tile.model.aliasOf ? `same model as ${tile.model.aliasOf}` : null,
+      ]
+        .filter(Boolean)
+        .join(' · ')}
       tabIndex={tabIndex}
       onFocus={onFocus}
       onMouseEnter={onPreview}
       onClick={onSelect}
       className={cn(
-        'flex min-w-0 flex-1 flex-col items-center justify-center gap-px rounded-[3px] border px-0.5 leading-none outline-none',
+        'relative flex min-w-0 flex-1 flex-col items-center justify-center gap-px rounded-[3px] border px-0.5 leading-none outline-none',
         'transition-[background-color,border-color,box-shadow,transform] duration-150 ease-[cubic-bezier(0.16,1,0.3,1)]',
         'focus-visible:ring-1 focus-visible:ring-ring',
         'motion-safe:hover:-translate-y-px',
@@ -301,6 +316,12 @@ function ModelTile({
     >
       <span className="text-[11px] font-semibold">{tile.symbol}</span>
       {caption && <span className="text-[8px] text-muted-foreground">{caption}</span>}
+      {tile.model.aliasOf && (
+        <span
+          aria-hidden
+          className="absolute right-[2px] top-[2px] size-[3px] rounded-full bg-muted-foreground/70"
+        />
+      )}
     </button>
   )
 }

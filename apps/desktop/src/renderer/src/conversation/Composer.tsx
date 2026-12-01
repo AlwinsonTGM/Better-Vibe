@@ -103,6 +103,7 @@ export function Composer({
   submitPrompt,
   modes,
   models,
+  sessionWindow = null,
   reasoningEffort,
   onSetConfig,
   autoFocusComposer = false,
@@ -129,6 +130,8 @@ export function Composer({
   /** Agent controls (#66): display-from-session-state. */
   modes: ThreadModes | null
   models: ThreadModels | null
+  /** The session's effective context window (`usage_update.size`), for tile captions. */
+  sessionWindow?: number | null
   reasoningEffort: ThreadReasoningEffort | null
   onSetConfig?: (axis: ThreadConfigAxis, value: string, sessionId: string | null) => void
   /** Focus the Lexical editor once after this Composer mounts. */
@@ -755,6 +758,7 @@ export function Composer({
             <AgentControls
               modes={modes}
               models={models}
+              sessionWindow={sessionWindow}
               reasoningEffort={reasoningEffort}
               disabled={isProcessing}
               onSetConfig={(axis, value) => onSetConfig?.(axis, value, boundSessionId)}

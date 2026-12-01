@@ -104,6 +104,7 @@ import {
   type VibeUpdateResult,
   type AppUpdateStatusEvent,
   type SetThemeArgs,
+  type SetThemePaletteArgs,
   type ThemeState,
 } from '../shared/ipc'
 
@@ -130,6 +131,8 @@ const api = {
   appUpdateRestart: (): void => ipcRenderer.send(IPC.appUpdateRestart),
   getTheme: (): Promise<ThemeState> => ipcRenderer.invoke(IPC.themeGet),
   setTheme: (args: SetThemeArgs): Promise<ThemeState> => ipcRenderer.invoke(IPC.themeSet, args),
+  setThemePalette: (args: SetThemePaletteArgs): Promise<ThemeState> =>
+    ipcRenderer.invoke(IPC.themePalette, args),
   themeReady: (): void => ipcRenderer.send(IPC.themeReady),
   openWorkspaceDialog: (): Promise<string | null> => ipcRenderer.invoke(IPC.openWorkspaceDialog),
   startThread: (args: StartThreadArgs): Promise<StartThreadResult> =>

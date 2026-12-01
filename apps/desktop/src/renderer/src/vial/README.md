@@ -28,8 +28,12 @@ vial.agitate(impulse)             // prompt sent / stream start / stream end
 vial.setTheme(isDark); vial.dispose()
 ```
 
-`Vial.tsx` is the only consumer; mount it with `<Vial usage={state.usage} streaming={state.isProcessing} />`
+`Vial.tsx` is the only consumer; mount it with
+`<Vial usage={state.usage} streaming={state.isProcessing} fallbackContextWindow={…} />`
 (`conversation/Conversation.tsx`, directly above `<Composer>`, inside a `.conv-measure` block).
+`fallbackContextWindow` is the active model's `max_context_length`, read from the shared
+model catalogue (`../model-picker/catalog-store` + `contextWindowFor`) — the same lookup the
+picker captions its tiles with, so the tube and the tiles cannot tell different stories.
 
 ## The number the water level means
 

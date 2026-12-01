@@ -15,7 +15,7 @@ function deferred<T>(): {
 }
 
 afterEach(() => {
-  setThemeState({ preference: 'light', resolved: 'light' })
+  setThemeState({ preference: 'light', resolved: 'light', palette: 'obsidian' })
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
 })
@@ -37,11 +37,11 @@ describe('startThemeSync', () => {
     })
 
     expect(listeners).toHaveLength(1)
-    listeners[0]?.({ preference: 'dark', resolved: 'dark' })
-    pending.resolve({ preference: 'light', resolved: 'light' })
+    listeners[0]?.({ preference: 'dark', resolved: 'dark', palette: 'obsidian' })
+    pending.resolve({ preference: 'light', resolved: 'light', palette: 'obsidian' })
     const stop = await stopPending
 
-    expect(getThemeState()).toEqual({ preference: 'dark', resolved: 'dark' })
+    expect(getThemeState()).toEqual({ preference: 'dark', resolved: 'dark', palette: 'obsidian' })
     expect(toggle).toHaveBeenCalledOnce()
     expect(toggle).toHaveBeenCalledWith('dark', true)
     stop()
@@ -60,7 +60,7 @@ describe('startThemeSync', () => {
     })
 
     expect(consoleError).toHaveBeenCalledWith('[theme] failed to read initial state:', error)
-    expect(getThemeState()).toEqual({ preference: 'light', resolved: 'light' })
+    expect(getThemeState()).toEqual({ preference: 'light', resolved: 'light', palette: 'obsidian' })
     expect(toggle).not.toHaveBeenCalled()
     stop()
   })

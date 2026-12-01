@@ -17,7 +17,16 @@ const IDS: [string, string][] = [
 ]
 
 function model(id: string, name: string, current = false): PickerModel {
-  return { id, name, contextWindow: null, family: familyOf(id, name), current }
+  return {
+    id,
+    name,
+    modelMaxWindow: null,
+    contextWindow: null,
+    windowSource: null,
+    aliasOf: null,
+    family: familyOf(id, name),
+    current,
+  }
 }
 
 describe('familyOf', () => {

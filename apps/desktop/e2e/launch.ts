@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs'
 import { mkdir, mkdtemp, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { dirname, join, resolve } from 'node:path'
+import { delimiter, dirname, join, resolve } from 'node:path'
 import { _electron as electron, type ElectronApplication, type Page } from '@playwright/test'
 
 /** The built main-process entry the suite drives (run `bun run build` first). */
@@ -9,6 +9,24 @@ export const MAIN_ENTRY = resolve(import.meta.dirname, '../out/main/index.js')
 
 /** The fake `vibe-acp` bin dir — prepend to PATH (with the shell-env probe skipped). */
 export const FAKE_AGENT_BIN = resolve(import.meta.dirname, 'fake-agent')
+
+/**
+ * Env that routes `vibe-acp` to the scripted fake. Two seams are needed: the shell-env
+ * probe is skipped (else the probed login-shell PATH wins and finds the real agent), and
+ * the fake's dir is prepended to PATH — with `delimiter`, not a hardcoded `:`, because
+ * Windows separates PATH entries with `;`. A colon made the prepended dir part of one
+ * invalid entry, so the fake was never found at all.
+ *
+ * On Windows the fake runs through `vibe-acp.cmd` (see `fake-agent/vibe-acp.cmd`); on
+ * POSIX the extensionless shebang script is used as-is.
+ */
+export function fakeAgentEnv(extra: Record<string, string> = {}): Record<string, string> {
+  return {
+    VIBE_MISTRO_SKIP_SHELL_ENV: '1',
+    PATH: `${FAKE_AGENT_BIN}${delimiter}${process.env.PATH ?? ''}`,
+    ...extra,
+  }
+}
 
 /** Fixed window size so screenshots are comparable across runs. */
 export const WINDOW = { width: 1400, height: 900 }

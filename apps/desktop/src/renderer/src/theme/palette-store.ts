@@ -6,16 +6,26 @@
  * `theme:set` preference, so `system` keeps following the OS and every one of the six
  * quadrants is reachable by combining the two.
  *
- * Like the composer drafts (#60) and the sidebar's collapsed/width state, this is
- * renderer-only display state, so it lives in localStorage alone: no IPC, no main, no
- * persistence store, and no change to the shared theme contract. A pure module over an
- * INJECTED storage seam — tests pass a fake and render code passes `window.localStorage`.
- * Reading must never throw into a render and writing must never throw from a click, so
- * both paths swallow an absent key, a malformed value, and a quota/security exception.
+ * Like the composer drafts (#60) and the sidebar's collapsed/width state, the CHOICE is
+ * renderer-only display state, so it lives in localStorage: no persistence store and no
+ * file of its own. A pure module over an INJECTED storage seam — tests pass a fake and
+ * render code passes `window.localStorage`. Reading must never throw into a render and
+ * writing must never throw from a click, so both paths swallow an absent key, a
+ * malformed value, and a quota/security exception.
+ *
+ * The only thing that leaves the renderer is the family id (`theme:palette`), so main
+ * can paint the same quadrant's canvas BEHIND the renderer — see `prism-theme.ts`.
  *
  * The default is `obsidian` — the donor's flagship quadrant, and the app's first-launch
  * look (Obsidian Dark: #09090B sidebar / #0E0E11 canvas).
  */
+
+import {
+  DEFAULT_THEME_PALETTE,
+  THEME_PALETTES,
+  isThemePalette,
+  type ThemePalette,
+} from '../../../shared/ipc'
 
 /** The single localStorage key holding the chosen palette family. */
 export const PALETTE_STORAGE_KEY = 'better-vibe:prism-palette:v1'
@@ -26,15 +36,21 @@ export interface PaletteStorage {
   setItem(key: string, value: string): void
 }
 
-export const PALETTE_IDS = ['obsidian', 'titanium', 'warm'] as const
+/**
+ * The family list is owned by the shared IPC contract (`shared/ipc/theme.ts`), because
+ * main needs it too: the window paints the quadrant's canvas behind the renderer.
+ * `PaletteId` is the same type, so the two sides can never drift.
+ */
+export const PALETTE_IDS = THEME_PALETTES
 
 /** A palette FAMILY. The resolved light/dark theme picks the quadrant within it. */
-export type PaletteId = (typeof PALETTE_IDS)[number]
+export type PaletteId = ThemePalette
 
-export const DEFAULT_PALETTE: PaletteId = 'obsidian'
+export const DEFAULT_PALETTE: PaletteId = DEFAULT_THEME_PALETTE
 
+/** A stored value is a palette only when it is exactly one of the three ids. */
 export function isPaletteId(value: unknown): value is PaletteId {
-  return (PALETTE_IDS as readonly unknown[]).includes(value)
+  return isThemePalette(value)
 }
 
 /** One palette family, as the settings switcher needs it. */

@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process'
 import { EventEmitter } from 'node:events'
+import { resolveAgentSpawn } from './spawn-command'
 
 /**
  * Minimal JSON-RPC 2.0 client over stdio for Mistral Vibe's `vibe-acp`
@@ -45,8 +46,19 @@ export interface SpawnOptionsLike {
 /** Factory that launches the agent process. Injectable for testing. */
 export type SpawnFn = (command: string, args: string[], options: SpawnOptionsLike) => ChildProcessLike
 
-const defaultSpawn: SpawnFn = (command, args, options) =>
-  spawn(command, args, { ...options, stdio: ['pipe', 'pipe', 'pipe'] }) as unknown as ChildProcessLike
+/**
+ * The default process factory. `spawn` cannot start a Windows batch shim (`vibe-acp.cmd`
+ * from an npm/pipx install) or an extensionless shebang script, so the command is
+ * resolved first — see `spawn-command.ts`. A no-op on every other platform.
+ */
+const defaultSpawn: SpawnFn = (command, args, options) => {
+  const plan = resolveAgentSpawn(command, args, { env: options.env })
+  return spawn(plan.file, plan.args, {
+    ...options,
+    stdio: ['pipe', 'pipe', 'pipe'],
+    windowsVerbatimArguments: plan.verbatim,
+  }) as unknown as ChildProcessLike
+}
 
 export interface AcpClientOptions {
   /** Command to launch. Defaults to `vibe-acp`. */

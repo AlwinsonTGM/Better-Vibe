@@ -46,6 +46,8 @@ import { MessageScroller } from './MessageScroller'
 import { Item } from './items/Item'
 import { UsageBar } from './items/UsageBar'
 import { Vial } from '../vial/Vial'
+import { contextWindowFor } from '../model-picker/catalog-merge'
+import { loadModelCatalog, useModelCatalog } from '../model-picker/catalog-store'
 import { WorkingRow } from './items/WorkingRow'
 import { Composer } from './Composer'
 import { isSending, useFollowUpQueue } from './follow-up-queue'
@@ -604,6 +606,22 @@ export function Conversation({
     [state.isProcessing, lastUserIndex],
   )
 
+  // ─── Context window plumbing (T4, prism-v1) ──────────────────────────────
+  // The session's own number is authoritative (`usage_update.size`): the vial gauges
+  // against it and the picker captions with it. The model's configured
+  // `max_context_length` is the FALLBACK, for a session that has not reported a size
+  // yet — read from the same catalogue the picker captions from, so one lookup serves
+  // both and neither can disagree with the other.
+  const sessionWindow = state.usage && state.usage.size > 0 ? state.usage.size : null
+  const modelCatalog = useModelCatalog()
+  useEffect(() => {
+    void loadModelCatalog()
+  }, [])
+  const fallbackContextWindow = useMemo(
+    () => contextWindowFor(modelCatalog, models?.currentModelId ?? null),
+    [modelCatalog, models?.currentModelId],
+  )
+
   // Land a Search jump (#174 slice 3) once this Thread's items are rendered.
   // `hadJumpPending` is captured at MOUNT so the scroller's initial bottom-pin
   // is suppressed for exactly the open that carries a jump (state can't flip later).
@@ -687,13 +705,18 @@ export function Conversation({
         )}
 
         {/* ─── Context vial (T2, prism-v1) ────────────────────────────────────────
-            The shallow-water tube, mounted directly above the Composer. Everything it
-            needs is already in `state`: `usage` is the ACP `usage_update {used,size}`
-            pair (size = the EFFECTIVE context window, not the model's raw limit), and
-            `isProcessing` is the turn in flight. The view owns its own canvas and rAF
-            loop (`vial/Vial.tsx`); keep this block to these two props. */}
+            The shallow-water tube, mounted directly above the Composer. `usage` is the
+            ACP `usage_update {used,size}` pair — `size` is the EFFECTIVE context window
+            (what Vibe compacts against), which the gauge prefers; `fallbackContextWindow`
+            is the active model's configured `max_context_length`, used only when the
+            session has not reported a size yet (the vial then labels it "model limit").
+            The view owns its own canvas and rAF loop (`vial/Vial.tsx`). */}
         <div className="conv-measure">
-          <Vial usage={state.usage} streaming={state.isProcessing} />
+          <Vial
+            usage={state.usage}
+            streaming={state.isProcessing}
+            fallbackContextWindow={fallbackContextWindow}
+          />
         </div>
 
         <Composer
@@ -708,6 +731,7 @@ export function Conversation({
           submitPrompt={submitPrompt}
           modes={modes}
           models={models}
+          sessionWindow={sessionWindow}
           reasoningEffort={reasoningEffort}
           onSetConfig={onSetConfig}
           autoFocusComposer={autoFocusComposer}

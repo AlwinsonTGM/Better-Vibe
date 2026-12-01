@@ -1,10 +1,7 @@
 import { expect, test, type ElectronApplication, type Locator, type Page } from '@playwright/test'
-import { assertBuilt, FAKE_AGENT_BIN, launch, seedProfile } from './launch'
+import { assertBuilt, fakeAgentEnv, launch, seedProfile } from './launch'
 
-const FAKE_ENV = {
-  VIBE_MISTRO_SKIP_SHELL_ENV: '1',
-  PATH: `${FAKE_AGENT_BIN}:${process.env.PATH ?? ''}`,
-}
+const FAKE_ENV = fakeAgentEnv()
 
 const AGENT_REPLY =
   'Hello from the fake agent. This reply is fully deterministic, so the visual smoke suite can pin it to the pixel.'
@@ -16,6 +13,12 @@ async function establishConversation(page: Page): Promise<{
   agent: Locator
   composer: Locator
 }> {
+  // Below 1160px the sidebar folds to zero width, so its rows are clipped and
+  // unhoverable — the same reason a narrow-window USER opens it with the toggle
+  // (`narrowOpen`) rather than by hovering. Only the narrow test hits this; on a wide
+  // window the toggle says "Collapse" and is left alone.
+  const expand = page.getByRole('button', { name: 'Expand sidebar' })
+  if ((await expand.count()) > 0) await expand.click()
   await page.getByText('seeded-project').hover()
   await page.getByLabel('New thread in seeded-project').click()
   await expect(page.getByText('connected')).toBeVisible()

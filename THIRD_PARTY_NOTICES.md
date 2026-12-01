@@ -65,8 +65,12 @@ Obligations honoured by this repository:
 - The whole distributed work is GPL-3.0; complete source is this repository.
 - Its copyright notices, `NOTICE` and `THIRD_PARTY_NOTICES.md` are retained verbatim
   (see the directory above).
+- The vendored vial core also carries its own copy of the donor `NOTICE` + this
+  project's modification notice, so the terms cannot be separated from the code:
+  [`apps/desktop/src/renderer/src/vial/NOTICE.md`](./apps/desktop/src/renderer/src/vial/NOTICE.md).
 - Modified files are marked in place with the modification date, and the full list is
-  in `docs/licenses/obsidian-prism/MODIFICATIONS.md`.
+  in `docs/licenses/obsidian-prism/MODIFICATIONS.md` (theme system, vial, 2D periodic
+  model picker).
 - Visible credit to **Obsidian Prism / RMvdesi**
   (<https://github.com/RMvdesi/obsidian-prism>) is shown in the app under
   **Settings → Appearance**: *"Palettes adapted from Obsidian Prism by RMvdesi

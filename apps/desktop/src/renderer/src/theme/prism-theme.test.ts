@@ -7,6 +7,7 @@ import {
   setPalette,
   startPrismThemeSync,
   subscribePalette,
+  type PalettePublisher,
   type ThemeRoot,
 } from './prism-theme'
 
@@ -14,7 +15,8 @@ import {
  * The live Prism palette: one family (localStorage) × one resolved light/dark theme
  * (main's push) written onto the document root as the two attributes the ported
  * quadrant blocks key off. The tests drive a fake root, so no DOM is needed, and assert
- * both axes repaint live — the acceptance criterion "switch without restart".
+ * both axes repaint live — the acceptance criterion "switch without restart" — and that
+ * the family is reported to main for the window background.
  */
 
 function fakeRoot(): ThemeRoot {
@@ -32,8 +34,20 @@ function fakeStorage(seed: Record<string, string> = {}): PaletteStorage & { map:
   }
 }
 
+/** The main-process half of the seam: records every reported family. */
+function fakeApi(): PalettePublisher & { reported: string[] } {
+  const reported: string[] = []
+  return {
+    reported,
+    setThemePalette: async ({ palette }) => {
+      reported.push(palette)
+      return { preference: 'light', resolved: 'light', palette }
+    },
+  }
+}
+
 afterEach(() => {
-  setThemeState({ preference: 'light', resolved: 'light' })
+  setThemeState({ preference: 'light', resolved: 'light', palette: 'obsidian' })
   setPalette(fakeStorage(), 'obsidian')
 })
 
@@ -69,11 +83,11 @@ describe('prism-theme', () => {
   it('paints the stored family against the resolved theme, then tracks both axes', () => {
     const root = fakeRoot()
     const storage = fakeStorage({ [PALETTE_STORAGE_KEY]: 'titanium' })
-    const stop = startPrismThemeSync(storage, root)
+    const stop = startPrismThemeSync(storage, fakeApi(), root)
     expect(root.dataset).toEqual({ palette: 'titanium', theme: 'light' })
 
     // Light/dark half: main pushes a new resolved theme.
-    setThemeState({ preference: 'dark', resolved: 'dark' })
+    setThemeState({ preference: 'dark', resolved: 'dark', palette: 'obsidian' })
     expect(root.dataset).toEqual({ palette: 'titanium', theme: 'dark' })
 
     // Family half: a settings click.
@@ -82,16 +96,49 @@ describe('prism-theme', () => {
 
     stop()
     setPalette(storage, 'obsidian')
-    setThemeState({ preference: 'light', resolved: 'light' })
+    setThemeState({ preference: 'light', resolved: 'light', palette: 'obsidian' })
     expect(root.dataset).toEqual({ palette: 'warm', theme: 'dark' })
   })
 
   it('boots obsidian/dark on a first launch with an empty store', () => {
     const root = fakeRoot()
     const storage = fakeStorage()
-    const stop = startPrismThemeSync(storage, root)
-    setThemeState({ preference: 'dark', resolved: 'dark' })
+    const stop = startPrismThemeSync(storage, fakeApi(), root)
+    setThemeState({ preference: 'dark', resolved: 'dark', palette: 'obsidian' })
     expect(root.dataset).toEqual({ palette: 'obsidian', theme: 'dark' })
+    stop()
+  })
+
+  it('reports the family to main on arm and on every switch', () => {
+    const api = fakeApi()
+    const storage = fakeStorage({ [PALETTE_STORAGE_KEY]: 'titanium' })
+    const stop = startPrismThemeSync(storage, api, fakeRoot())
+    // Before the window is revealed, so main never paints the default quadrant's
+    // background behind a non-default one (the resize-seam fix).
+    expect(api.reported).toEqual(['titanium'])
+
+    setPalette(storage, 'warm')
+    expect(api.reported).toEqual(['titanium', 'warm'])
+    // Re-selecting the live family is not a change: no duplicate report.
+    setPalette(storage, 'warm')
+    expect(api.reported).toEqual(['titanium', 'warm'])
+
+    // Disarmed: a stale report after teardown would fight the next arm.
+    stop()
+    setPalette(storage, 'obsidian')
+    expect(api.reported).toEqual(['titanium', 'warm'])
+  })
+
+  it('keeps painting when main rejects the report', async () => {
+    const root = fakeRoot()
+    const storage = fakeStorage({ [PALETTE_STORAGE_KEY]: 'warm' })
+    const failing: PalettePublisher = {
+      setThemePalette: () => Promise.reject(new Error('no handler')),
+    }
+    const stop = startPrismThemeSync(storage, failing, root)
+    expect(root.dataset).toEqual({ palette: 'warm', theme: 'light' })
+    // The rejection is swallowed (logged) rather than thrown into the caller.
+    await Promise.resolve()
     stop()
   })
 })

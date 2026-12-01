@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react'
 import type { ResolvedTheme, ThemeState } from '../../../shared/ipc'
 
-let currentState: ThemeState = { preference: 'light', resolved: 'light' }
+let currentState: ThemeState = { preference: 'light', resolved: 'light', palette: 'obsidian' }
 const listeners = new Set<() => void>()
 
 export function getThemeState(): ThemeState {

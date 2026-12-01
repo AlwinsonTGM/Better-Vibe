@@ -16,9 +16,10 @@ async function mountApp(): Promise<void> {
   window.addEventListener('beforeunload', stopThemeSync, { once: true })
 
   // Arm the Prism palette on top of that resolved theme: it paints data-palette /
-  // data-theme onto <html> before the first commit, and keeps them current when either
-  // axis (family in localStorage, light/dark from main) changes.
-  const stopPrismThemeSync = startPrismThemeSync(window.localStorage)
+  // data-theme onto <html> before the first commit, keeps them current when either
+  // axis (family in localStorage, light/dark from main) changes, and reports the
+  // family to main so the window background behind the renderer matches the quadrant.
+  const stopPrismThemeSync = startPrismThemeSync(window.localStorage, window.api)
   window.addEventListener('beforeunload', stopPrismThemeSync, { once: true })
 
   ReactDOM.createRoot(document.getElementById('root') as HTMLElement).render(

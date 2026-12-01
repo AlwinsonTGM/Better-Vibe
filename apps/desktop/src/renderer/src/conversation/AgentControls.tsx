@@ -31,12 +31,15 @@ import { modesWithoutBotProfiles } from './ordinary-modes'
 export function AgentControls({
   modes: sessionModes,
   models,
+  sessionWindow = null,
   reasoningEffort,
   disabled,
   onSetConfig,
 }: {
   modes: ThreadModes | null
   models: ThreadModels | null
+  /** The session's effective context window (`usage_update.size`), for tile captions. */
+  sessionWindow?: number | null
   reasoningEffort: ThreadReasoningEffort | null
   disabled: boolean
   onSetConfig: (axis: ThreadConfigAxis, value: string) => void
@@ -67,6 +70,7 @@ export function AgentControls({
         // with `configId: "model"` — so switching stays one code path.
         <ModelSelector
           models={models}
+          sessionWindow={sessionWindow}
           disabled={disabled}
           onSelect={(value) => onSetConfig('model', value)}
         />

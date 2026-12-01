@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { expect, test, type Locator, type Page } from '@playwright/test'
-import { assertBuilt, FAKE_AGENT_BIN, launch, seedProfile } from './launch'
+import { assertBuilt, fakeAgentEnv, launch, seedProfile } from './launch'
 
 interface FakeLogEntry {
   event: string
@@ -16,12 +16,10 @@ const FAKE_REPLY =
 test.beforeAll(() => assertBuilt())
 
 function fakeEnv(logPath: string): Record<string, string> {
-  return {
-    VIBE_MISTRO_SKIP_SHELL_ENV: '1',
-    PATH: `${FAKE_AGENT_BIN}:${process.env.PATH ?? ''}`,
+  return fakeAgentEnv({
     VIBE_MISTRO_FAKE_LOG_PATH: logPath,
     VIBE_MISTRO_FAKE_DISTINCT_TITLES: '1',
-  }
+  })
 }
 
 async function readFakeLog(logPath: string): Promise<FakeLogEntry[]> {

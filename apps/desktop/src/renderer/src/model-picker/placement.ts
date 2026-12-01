@@ -27,8 +27,20 @@ export interface PickerModel {
   /** What `session/set_config_option {configId:'model'}` carries — the option `value`. */
   id: string
   name: string
-  /** `max_context_length` from the on-disk catalogue, when either file stated one. */
+  /** The catalogue's own `max_context_length`, before the session window caps it. */
+  modelMaxWindow: number | null
+  /**
+   * The window a tile captions: `min(modelMaxWindow, sessionWindow)` when the session
+   * has reported one, else `modelMaxWindow`. See `catalog-merge.ts` for the ruling.
+   */
   contextWindow: number | null
+  /** Where `contextWindow` came from, so the caption can say "max". */
+  windowSource: 'session' | 'model-max' | null
+  /**
+   * The catalogue id, when this option is a secondary name for a model the session also
+   * advertises under its canonical id (the `deepseek-flash` / `deepseek-v4-1-flash-1017` pair).
+   */
+  aliasOf: string | null
   family: ModelFamily
   /** Whether this is the session's current model. */
   current: boolean
