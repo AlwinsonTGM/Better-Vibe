@@ -1,0 +1,65 @@
+/*
+ * Scrollbars — the last piece of native chrome (#17).
+ *
+ * Every scroll container in the app is a plain `overflow-auto`/`overflow-y-auto`, so up to
+ * now the gutter was painted by Chromium: on a #0E0E11 canvas it was the brightest element
+ * in the frame, which is exactly the tell-tale the round-2 vision pass flagged. Styling
+ * happens HERE, globally, instead of per component: a pane cannot opt out, and the six
+ * quadrants are served by one rule set because the tokens below are derived from the
+ * quadrant's own `--foreground`.
+ *
+ * Derivation, not values: the thumb is `--foreground` at low alpha, so a dark quadrant can
+ * only ever get a translucent LIGHT hairline and a light quadrant a translucent dark one —
+ * the "never a light scrollbar on a dark quadrant" rule is structural, not a per-palette
+ * table that could drift. The track is the same foreground at 4%: a hairline bed that reads
+ * as the surface it lies on (an opaque `--muted` band would cut a stripe across the smoked
+ * glass of a sidebar or popover).
+ *
+ * Chromium-only on purpose: this is Electron, and `::-webkit-scrollbar` is the only
+ * mechanism that gives a HOVER state. The standard `scrollbar-width`/`scrollbar-color`
+ * pair is deliberately NOT set anywhere — in Chromium 121+ a non-`auto` `scrollbar-width`
+ * makes the browser ignore the `::-webkit-scrollbar` rules, so adding "Firefox support"
+ * here would silently cancel the theming in the app that ships.
+ *
+ * Geometry: a 10px gutter with a 2px transparent border on the thumb, i.e. a 6px bar with
+ * 2px of air either side — restrained hairline chrome, half the width of the native bar.
+ */
+
+:root {
+  --scrollbar-size: 10px;
+  --scrollbar-track: color-mix(in srgb, var(--foreground) 4%, transparent);
+  --scrollbar-thumb: color-mix(in srgb, var(--foreground) 16%, transparent);
+  --scrollbar-thumb-hover: color-mix(in srgb, var(--foreground) 30%, transparent);
+  --scrollbar-thumb-active: color-mix(in srgb, var(--foreground) 42%, transparent);
+}
+
+/* Both axes: a horizontal gutter is rare here but must not stay native. */
+::-webkit-scrollbar {
+  width: var(--scrollbar-size);
+  height: var(--scrollbar-size);
+}
+
+::-webkit-scrollbar-track {
+  background: var(--scrollbar-track);
+}
+
+::-webkit-scrollbar-thumb {
+  background-color: var(--scrollbar-thumb);
+  /* `padding-box` clip is what turns the transparent border into air around the bar. */
+  border: 2px solid transparent;
+  border-radius: 999px;
+  background-clip: padding-box;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background-color: var(--scrollbar-thumb-hover);
+}
+
+::-webkit-scrollbar-thumb:active {
+  background-color: var(--scrollbar-thumb-active);
+}
+
+/* No grey square where the two gutters meet. */
+::-webkit-scrollbar-corner {
+  background: transparent;
+}

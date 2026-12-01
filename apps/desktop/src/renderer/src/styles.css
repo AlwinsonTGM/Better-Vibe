@@ -6,6 +6,8 @@
    layer. */
 @import './theme/prism-tokens.css';
 @import './theme/prism-surfaces.css';
+/* The scrollbar gutter is chrome too (#17), derived from the same semantic tokens. */
+@import './theme/prism-scrollbars.css';
 
 /* Scan streamdown's dist so Tailwind emits the utility classes embedded in its JSX. */
 @source '../../../node_modules/streamdown/dist';
