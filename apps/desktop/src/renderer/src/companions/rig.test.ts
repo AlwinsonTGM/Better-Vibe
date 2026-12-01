@@ -146,7 +146,7 @@ function fakeContext(): {
   const ctx = {
     fillStyle: '',
     imageSmoothingEnabled: true,
-    clearRect: (x: number, y: number, w: number, h: number) => {
+    clearRect: (_x: number, _y: number, w: number, h: number) => {
       cleared = { w, h }
     },
     fillRect: (x: number, y: number, w: number, h: number) => {
