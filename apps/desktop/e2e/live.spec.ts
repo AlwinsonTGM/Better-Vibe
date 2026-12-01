@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
 import { assertBuilt, fakeAgentEnv, launch, seedProfile } from './launch'
 
 /**
@@ -20,6 +20,24 @@ test.beforeAll(() => {
   assertBuilt()
 })
 
+/**
+ * Hold every canvas in the frame still for one screenshot, then hand the page back.
+ *
+ * The vial and the pixel companion paint on requestAnimationFrame, which
+ * `animations: 'disabled'` cannot reach: their pose at capture time is a function of how
+ * loaded the machine was, so a pixel-exact baseline of a frame that contains one is a
+ * coin flip (observed: 432–784 px, all of it the companion, under a full-suite run, while
+ * the same test passed in isolation). The OS reduced-motion veto is the app's own
+ * "freeze" path — the vial snaps its fill and the companion holds one pose — so the frame
+ * is pinned without a new seam, exactly as the split-view pin below already does.
+ */
+async function stillShot(page: Page, name: string): Promise<void> {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await expect(page.locator('[data-companion-motion="static"]').first()).toBeVisible()
+  await expect(page).toHaveScreenshot(name)
+  await page.emulateMedia({ reducedMotion: null })
+}
+
 test('live: connect on the fake agent, stream a turn, open the side panel', async () => {
   const userData = await seedProfile({ thread: false })
   const { app, page } = await launch(userData, FAKE_ENV)
@@ -34,7 +52,7 @@ test('live: connect on the fake agent, stream a turn, open the side panel', asyn
     await expect(composer).toBeVisible()
     // Agent controls seeded from the fake's session/new: Default / model / High.
     await expect(page.getByLabel('Mode', { exact: true })).toBeVisible()
-    await expect(page).toHaveScreenshot('live-draft.png')
+    await stillShot(page, 'live-draft.png')
 
     // One deterministic turn: echo + streamed markdown reply + usage footer.
     await composer.fill('Hello fake agent')
@@ -49,7 +67,7 @@ test('live: connect on the fake agent, stream a turn, open the side panel', asyn
     // row, and the chrome bar's tab for this open Thread (v2, V1).
     await expect(page.getByText('Fake deterministic thread')).toHaveCount(3)
     await expect(page.getByText('now', { exact: true })).toBeVisible()
-    await expect(page).toHaveScreenshot('live-conversation.png')
+    await stillShot(page, 'live-conversation.png')
 
     // Shell-style per-Thread prompt recall: first Up captures the unsent scratch and recalls the
     // latest sent prompt; Down past the newest history entry restores that scratch. The user row
@@ -88,7 +106,7 @@ test('live: connect on the fake agent, stream a turn, open the side panel', asyn
     // 32px send) — pinning the #203 adaptivity work.
     await page.getByLabel('Open side panel').click()
     await expect(page.getByText('Open a surface')).toBeVisible()
-    await expect(page).toHaveScreenshot('live-panel-launcher.png')
+    await stillShot(page, 'live-panel-launcher.png')
   } finally {
     await app.close()
   }
