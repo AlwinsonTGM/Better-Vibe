@@ -1,5 +1,5 @@
 import { type JSX } from 'react'
-import { Check, ChevronDown, Cpu, Shield, Sliders, type LucideIcon } from 'lucide-react'
+import { Check, ChevronDown, Shield, Sliders, type LucideIcon } from 'lucide-react'
 import type {
   ThreadConfigAxis,
   ThreadModes,
@@ -8,6 +8,7 @@ import type {
 } from '../../../shared/ipc'
 import { Menu, MenuContent, MenuItem, MenuTrigger } from '../ui/menu'
 import { cn } from '../lib/utils'
+import { ModelSelector } from '../model-picker/ModelSelector'
 import { modesWithoutBotProfiles } from './ordinary-modes'
 
 /**
@@ -61,11 +62,11 @@ export function AgentControls({
         />
       )}
       {models && (
-        <AgentControl
-          label="Model"
-          icon={Cpu}
-          current={models.currentModelId}
-          options={models.availableModels.map((m) => ({ value: m.modelId, label: m.name }))}
+        // The Model axis renders the periodic grid picker (T3) instead of a plain
+        // menu: same seam — `onSetConfig('model', …)` → `session/set_config_option`
+        // with `configId: "model"` — so switching stays one code path.
+        <ModelSelector
+          models={models}
           disabled={disabled}
           onSelect={(value) => onSetConfig('model', value)}
         />

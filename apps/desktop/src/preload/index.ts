@@ -72,6 +72,7 @@ import {
   type RoutinesListResult,
   type RoutinesUpdateArgs,
   type RoutineWriteResult,
+  type ModelCatalogListResult,
   type SkillsListArgs,
   type SkillsListResult,
   type SkillsReadArgs,
@@ -171,6 +172,7 @@ const api = {
     ipcRenderer.invoke(IPC.searchQuery, args),
   skillsList: (args: SkillsListArgs): Promise<SkillsListResult> =>
     ipcRenderer.invoke(IPC.skillsList, args),
+  modelCatalogList: (): Promise<ModelCatalogListResult> => ipcRenderer.invoke(IPC.modelCatalogList),
   skillsReveal: (args: SkillsRevealArgs): Promise<void> =>
     ipcRenderer.invoke(IPC.skillsReveal, args),
   skillsRead: (args: SkillsReadArgs): Promise<SkillsReadResult> =>

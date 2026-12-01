@@ -104,6 +104,7 @@ import { chokidarWatchFactory, realClock } from './git/runtime'
 import { registerGitIpc } from './git/register-ipc'
 import { registerFilesIpc } from './files/register-ipc'
 import { registerSkillsIpc } from './skills/register-ipc'
+import { registerModelCatalogIpc } from './model-catalog/register-ipc'
 import { createBotLifecycleDeps, registerBotsIpc } from './bots/register-ipc'
 import { cleanRemovedBots } from './bots/clean-removed-bots'
 import { botNamesByThread, markBotThreads } from './bots/mark-bot-threads'
@@ -840,6 +841,7 @@ function registerIpc(deps: MainDeps): void {
   })
   registerFilesIpc({ pool, cache: filesListCache })
   registerSkillsIpc()
+  registerModelCatalogIpc()
   registerBotsIpc({
     bots: deps.bots,
     threads: deps.store,
