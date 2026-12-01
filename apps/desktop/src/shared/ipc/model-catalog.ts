@@ -1,6 +1,6 @@
 /**
- * The model-catalogue domain of the shared IPC contract (T3, the periodic model
- * picker): the per-model metadata an ACP session does NOT carry.
+ * The model-catalogue domain of the shared IPC contract (T3, the model picker): the
+ * per-model metadata an ACP session does NOT carry.
  *
  * The ACP surface (`session/new` → `configOptions[id="model"]`) is authoritative for
  * WHICH models a session can switch to, and it carries a display name per option —

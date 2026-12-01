@@ -7,7 +7,7 @@ import { getShellEnv } from '../shell-env'
 import { mergeModelCatalog } from './model-catalog'
 
 /**
- * The model-catalogue IPC handler (T3): the periodic picker's tile captions. No
+ * The model-catalogue IPC handler (T3): the model picker's row captions. No
  * agent involved and no session touched — both files are Vibe-owned on-disk state
  * main reads itself, so the picker's captions cost a warm agent nothing.
  *
