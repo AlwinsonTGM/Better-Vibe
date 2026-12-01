@@ -4,11 +4,13 @@ import { useResolvedTheme } from '../shell/resolved-theme-store'
 import type { ContextUsage } from '../conversation/reducer'
 import { mountPhysicalWaterVial } from './vial-core.js'
 import type { WaterVialHandle, VialHostState } from './vial-core.js'
+import { VIAL_UNAVAILABLE_CAPTION, VIAL_UNAVAILABLE_HINT, VialUnavailable } from './vial-frame'
+import { mountVialSurface, readSurfaceEvidence, type VialFailureReason, type VialSurface } from './vial-surface'
 import {
+  VIAL_CONFIGURED_LIMIT_HINT,
   deriveVialReading,
-  formatVialPercent,
-  formatVialTokens,
   vialAgitation,
+  vialLabel,
   vialSummary,
   type VialReading,
 } from './vial-state'
@@ -23,6 +25,14 @@ import {
  *
  * `reduceMotion` swaps the simulation for a static, snapped fill; WebGL2 is optional (the
  * core's canvas2d path renders the same tube).
+ *
+ * ## When there is no surface at all (B1)
+ *
+ * The core degrades silently: no WebGL2 -> canvas2d, and no canvas2d either -> a handle that
+ * draws nothing while still reporting `rendererMode: '2d'`. What the user saw was the leftover
+ * element: an unpainted white 60x137 box. So mount is classified (`./vial-surface.ts`) before
+ * the loop starts, and an unusable surface swaps the canvas — permanently — for the etched
+ * glass placeholder in `./vial-frame.tsx`, with `data-vial-renderer="unavailable"` for e2e.
  */
 
 /** Native design box of the donor's drawing, in CSS px. The geometry is hardcoded to it. */
@@ -66,7 +76,9 @@ export function Vial({
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const vialRef = useRef<WaterVialHandle | null>(null)
   const startLoopRef = useRef<(() => void) | null>(null)
-  const [rendererMode, setRendererMode] = useState<'webgl2' | '2d' | null>(null)
+  /** `null` while mounting; after that whatever the mount produced. */
+  const [surface, setSurface] = useState<VialSurface | null>(null)
+  const [failure, setFailure] = useState<VialFailureReason>('no-context')
 
   const reading = useMemo(
     () => deriveVialReading({ usage, streaming, fallbackContextWindow }),
@@ -83,35 +95,48 @@ export function Vial({
   useEffect(() => {
     const canvas = canvasRef.current
     if (!canvas) return
-    const vial = mountPhysicalWaterVial(canvas, {
-      renderer: forcedRenderer(),
-      reduceMotion,
-      showScaleLabels: width >= VIAL_LABEL_MIN_WIDTH,
-      getState: (): VialHostState => {
-        const { reading: current, dark: isDark } = liveRef.current
-        return {
-          isDark,
-          accentTone: 'cobalt',
-          camp: 'gemini',
-          critical: current.fill >= 0.9,
-          fill: current.fill,
-          maxTokens: current.contextWindow ?? 0,
-          streaming: current.streaming,
-        }
-      },
-    })
-    vialRef.current = vial
-    setRendererMode(vial.getDebugState().rendererMode)
+    const attempt = mountVialSurface(
+      () =>
+        mountPhysicalWaterVial(canvas, {
+          renderer: forcedRenderer(),
+          reduceMotion,
+          showScaleLabels: width >= VIAL_LABEL_MIN_WIDTH,
+          getState: (): VialHostState => {
+            const { reading: current, dark: isDark } = liveRef.current
+            return {
+              isDark,
+              accentTone: 'cobalt',
+              camp: 'gemini',
+              critical: current.fill >= 0.9,
+              fill: current.fill,
+              maxTokens: current.contextWindow ?? 0,
+              streaming: current.streaming,
+            }
+          },
+        }),
+      (mounted) => readSurfaceEvidence(canvas, mounted.getDebugState().rendererMode),
+    )
+    setSurface(attempt.surface)
 
+    // No usable surface: release the handle and let the next render replace the canvas with
+    // the placeholder. Nothing is left on screen for a GPU-less machine to paint white.
+    const handle = attempt.handle
+    if (attempt.surface === 'unavailable' || handle === null) {
+      setFailure(attempt.reason ?? 'mount-failed')
+      handle?.dispose()
+      return
+    }
+
+    vialRef.current = handle
     let raf = 0
     let last = 0
     let running = false
     const frame = (now: number): void => {
       const dt = last === 0 ? 0.016 : (now - last) / 1000
       last = now
-      vial.step(dt)
+      handle.step(dt)
       // A settled surface stops the loop; every activity path calls `start()` again.
-      if (vial.isSettled()) {
+      if (handle.isSettled()) {
         running = false
         last = 0
         raf = 0
@@ -132,7 +157,7 @@ export function Vial({
       if (raf !== 0) cancelAnimationFrame(raf)
       startLoopRef.current = null
       vialRef.current = null
-      vial.dispose()
+      handle.dispose()
     }
   }, [reduceMotion, width])
 
@@ -160,41 +185,47 @@ export function Vial({
     startLoopRef.current?.()
   }, [reading.tokens, reading.streaming, reduceMotion])
 
-  const percent = reading.contextWindow === null ? null : formatVialPercent(reading.fill)
-  const tokensLabel = reading.tokens === null ? '—' : formatVialTokens(reading.tokens)
-  const windowLabel = reading.contextWindow === null ? '—' : formatVialTokens(reading.contextWindow)
+  const label = vialLabel(reading)
   const height = Math.round((width * VIAL_DESIGN_HEIGHT) / VIAL_DESIGN_WIDTH)
+  const unavailable = surface === 'unavailable'
 
   return (
     <div
       className="flex items-center gap-3"
       data-vial
-      data-vial-renderer={rendererMode ?? undefined}
+      data-vial-renderer={surface ?? undefined}
       data-vial-fill={reading.fill.toFixed(3)}
+      data-vial-window-source={label.windowSource}
     >
-      {/* The core owns this canvas' backing store (it sizes it by DPR); we only set the
-          display box, so the tube scales without losing its 96:220 geometry. */}
-      <canvas
-        ref={canvasRef}
-        className="block shrink-0"
-        style={{ width, height }}
-        role="img"
-        aria-label={vialSummary(reading)}
-      />
+      {unavailable ? (
+        <VialUnavailable width={width} height={height} reason={failure} />
+      ) : (
+        /* The core owns this canvas' backing store (it sizes it by DPR); we only set the
+           display box, so the tube scales without losing its 96:220 geometry. */
+        <canvas
+          ref={canvasRef}
+          className="block shrink-0"
+          style={{ width, height }}
+          role="img"
+          aria-label={vialSummary(reading)}
+        />
+      )}
       <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5 text-[11px] text-muted-foreground">
         <span className="uppercase tracking-[0.09em]">context</span>
-        <span className="font-mono tabular-nums text-foreground">{tokensLabel}</span>
-        <span className="font-mono tabular-nums">/ {windowLabel}</span>
-        {percent !== null && <span className="font-mono tabular-nums">{percent}</span>}
-        {reading.windowFromFallback && (
-          <span
-            className="italic"
-            title="The session has not reported its own context window, so this uses the model's configured limit."
-          >
-            model limit
+        <span className="font-mono tabular-nums text-foreground">{label.tokens}</span>
+        <span
+          className="font-mono tabular-nums"
+          title={label.windowSource === 'configured-limit' ? VIAL_CONFIGURED_LIMIT_HINT : undefined}
+        >
+          / {label.window}
+        </span>
+        {label.percent !== null && <span className="font-mono tabular-nums">{label.percent}</span>}
+        {label.streaming && <span className="uppercase tracking-[0.09em]">streaming</span>}
+        {unavailable && (
+          <span className="uppercase tracking-[0.09em]" title={VIAL_UNAVAILABLE_HINT}>
+            {VIAL_UNAVAILABLE_CAPTION}
           </span>
         )}
-        {reading.streaming && <span className="uppercase tracking-[0.09em]">streaming</span>}
       </div>
     </div>
   )

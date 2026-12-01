@@ -17,6 +17,17 @@
  *
  * Nothing here hardcodes 512,000 (the donor's own budget): an unknown window stays `null`
  * and the vial renders an honest empty tube rather than a made-up denominator.
+ *
+ * ## What the label may claim (B1)
+ *
+ * The first version of this label rendered every number it had: `CONTEXT — / 1,048,576 0%
+ * model limit`. Both extras were noise. A `0%` before the agent has reported a single token
+ * is not a reading, it is an absence dressed as one; and the italic "model limit" asserted a
+ * provenance the number does not always have (the app's configured window wins over the
+ * catalogue's raw ceiling whenever `config.toml` states one, so the denominator is the
+ * CONFIGURED limit, not the provider's). See `vialLabel`: no percentage until BOTH numbers
+ * exist, and the provenance travels as data (`windowSource`) plus a tooltip instead of as
+ * italic text.
  */
 
 import type { ContextUsage } from '../conversation/reducer'
@@ -31,7 +42,7 @@ export interface VialReading {
   fill: number
   /** A turn is in flight. */
   streaming: boolean
-  /** The denominator came from the model's raw limit, not from `usage_update.size`. */
+  /** The denominator came from the model's configured limit, not from `usage_update.size`. */
   windowFromFallback: boolean
 }
 
@@ -145,11 +156,60 @@ export function formatVialPercent(fill: number): string {
   return `${Math.round(percent)}%`
 }
 
+/** The placeholder the label shows for a number the session has not reported yet. */
+export const VIAL_EMPTY = '—'
+
+/** Where the denominator came from — the only provenance the label can honestly claim. */
+export type VialWindowSource = 'session' | 'configured-limit' | 'none'
+
+/** The label's parts, formatted once so the view stays a dumb renderer. */
+export interface VialLabel {
+  /** Consumed tokens, or `—` before the session's first `usage_update`. */
+  tokens: string
+  /** The denominator, or `—` when nothing trustworthy is known. */
+  window: string
+  /** One-decimal percentage — only once BOTH numbers exist, never a fabricated `0%`. */
+  percent: string | null
+  /** A turn is in flight. */
+  streaming: boolean
+  /** `session`: the agent's own window. `configured-limit`: the pre-usage denominator. */
+  windowSource: VialWindowSource
+}
+
+/**
+ * The context label. Three states, not one:
+ *
+ * - nothing known: `CONTEXT — / —`
+ * - the model's configured limit, before the session reports its own window:
+ *   `CONTEXT — / 1,000,000` (no percentage — there is no consumed count to take one from)
+ * - a live reading: `CONTEXT 14,634 / 400,000 3.7%`
+ *
+ * `windowSource: 'configured-limit'` is what the view turns into a tooltip; it is never
+ * rendered as an italic trailing "model limit", because that badge claimed the number was the
+ * provider's raw ceiling even when `config.toml` had set it.
+ */
+export function vialLabel(reading: VialReading): VialLabel {
+  const hasWindow = reading.contextWindow !== null
+  return {
+    tokens: reading.tokens === null ? VIAL_EMPTY : formatVialTokens(reading.tokens),
+    window: hasWindow ? formatVialTokens(reading.contextWindow as number) : VIAL_EMPTY,
+    percent: reading.tokens !== null && hasWindow ? formatVialPercent(reading.fill) : null,
+    streaming: reading.streaming,
+    windowSource: !hasWindow ? 'none' : reading.windowFromFallback ? 'configured-limit' : 'session',
+  }
+}
+
+/** The pre-usage denominator explained, for the label's `title` and its aria summary. */
+export const VIAL_CONFIGURED_LIMIT_HINT =
+  "The session has not reported its own context window yet, so this is the model's configured limit."
+
 /** The aria-label/figure summary, in words, including why a denominator is missing. */
 export function vialSummary(reading: VialReading): string {
   if (reading.contextWindow === null) return 'Context vial: no context-window reading yet'
   const window = formatVialTokens(reading.contextWindow)
-  const source = reading.windowFromFallback ? ' (model limit; the session has not reported its own)' : ''
+  const source = reading.windowFromFallback
+    ? ' (the model’s configured limit; the session has not reported its own)'
+    : ''
   const streaming = reading.streaming ? ', turn in flight' : ''
   if (reading.tokens === null) {
     return `Context vial: usage not reported yet, window ${window} tokens${source}${streaming}`

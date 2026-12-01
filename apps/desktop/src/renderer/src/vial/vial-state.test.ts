@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import {
   VIAL_AGITATE_MIN_INTERVAL_MS,
+  VIAL_CONFIGURED_LIMIT_HINT,
+  VIAL_EMPTY,
   VIAL_MAX_TOKEN_IMPULSE,
   VIAL_STREAM_END_IMPULSE,
   VIAL_STREAM_START_IMPULSE,
@@ -10,6 +12,7 @@ import {
   resolveContextWindow,
   vialAgitation,
   vialFill,
+  vialLabel,
   vialSummary,
 } from './vial-state'
 
@@ -154,7 +157,61 @@ describe('labels', () => {
     expect(
       vialSummary(deriveVialReading({ usage: null, streaming: false, fallbackContextWindow: 512_000 })),
     ).toBe(
-      'Context vial: usage not reported yet, window 512,000 tokens (model limit; the session has not reported its own)',
+      'Context vial: usage not reported yet, window 512,000 tokens (the model’s configured limit; the session has not reported its own)',
     )
+  })
+})
+
+describe('vialLabel (B1 label redesign)', () => {
+  it('a fresh session shows the configured limit and NO fabricated percentage', () => {
+    // v2 shipped `CONTEXT — / 1,048,576 0% model limit`: a 0% for a count nobody reported.
+    const label = vialLabel(deriveVialReading({ usage: null, streaming: false, fallbackContextWindow: 1_000_000 }))
+    expect(label).toEqual({
+      tokens: VIAL_EMPTY,
+      window: '1,000,000',
+      percent: null,
+      streaming: false,
+      windowSource: 'configured-limit',
+    })
+    // Which reads exactly `CONTEXT — / 1,000,000`.
+    expect(`${label.tokens} / ${label.window}`).toBe('— / 1,000,000')
+  })
+
+  it('switches to the effective window once usage_update.size arrives, and keeps a percentage', () => {
+    const label = vialLabel(deriveVialReading({ usage: { used: 14_634, size: 400_000 }, streaming: true }))
+    expect(label).toEqual({
+      tokens: '14,634',
+      window: '400,000',
+      percent: '3.7%',
+      streaming: true,
+      windowSource: 'session',
+    })
+  })
+
+  it('reports zero used tokens as a real reading — 0 / 400,000 still gets a percentage', () => {
+    const label = vialLabel(deriveVialReading({ usage: { used: 0, size: 400_000 }, streaming: false }))
+    expect(label.tokens).toBe('0')
+    expect(label.percent).toBe('0%')
+    expect(label.windowSource).toBe('session')
+  })
+
+  it('claims no provenance at all when there is no window', () => {
+    const label = vialLabel(deriveVialReading({ usage: null, streaming: false }))
+    expect(label).toEqual({
+      tokens: VIAL_EMPTY,
+      window: VIAL_EMPTY,
+      percent: null,
+      streaming: false,
+      windowSource: 'none',
+    })
+  })
+
+  it('sources the pre-usage denominator as the CONFIGURED limit, not the raw provider ceiling', () => {
+    // config.toml sets max_context_length = 1000000 for a model the catalogue lists at
+    // 1048576; the label must not call that configured number the model's raw limit.
+    const label = vialLabel(deriveVialReading({ usage: null, streaming: false, fallbackContextWindow: 1_000_000 }))
+    expect(label.windowSource).toBe('configured-limit')
+    expect(VIAL_CONFIGURED_LIMIT_HINT).toContain('configured limit')
+    expect(VIAL_CONFIGURED_LIMIT_HINT).not.toContain('model limit')
   })
 })
