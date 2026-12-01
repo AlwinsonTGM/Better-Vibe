@@ -7,47 +7,74 @@ import type {
   ThreadMeta,
 } from '../../../shared/ipc'
 import type { BotHeaderActions, BotIdentity } from '../bots/BotHeader'
+import { panePanelId, paneTabId } from '../chrome/chrome-tabs'
 import { ColdThread } from '../conversation/ColdThread'
 import { Conversation } from '../conversation/Conversation'
 import type { MessageSelection } from '../conversation/message-selection'
 import type { ThreadStatusMap } from '../conversation/thread-status'
+import { cn } from '../lib/utils'
 import { SurfacePanel } from '../side-panel/SurfacePanel'
 import type { SideThreadLifecycle } from '../side-panel/side-panel-store'
 
 /**
- * A connected Workspace's conversation OUTLET (ADR-0006, TB3 #48). It no longer
- * owns a Thread switcher or any selection/live-state — those are lifted to App (the
- * unified sidebar drives selection; `workspace-threads` holds the per-Workspace
- * live set + bound sessions + active Thread). This is now a thin CONTROLLED view:
- * given the connection and the App-chosen `active` Thread, it renders that Thread
- * live (`Conversation`, binding its draft session on the first prompt) or, when the
- * Thread isn't hosted on this session's agent, read-only from JSONL (`ColdThread`)
- * with a Continue affordance that promotes it live.
+ * One conversation COLUMN (V6): a Thread shown beside its neighbour in split view, or
+ * alone. App builds these from `workspace-threads`' `panes`, one entry per slot, left
+ * to right — so the columns and the chrome bar's tabs are two readings of ONE array
+ * and cannot disagree about what is on screen.
+ *
+ * Everything a column owns is per Thread: its bound session, its reducer (transcript,
+ * turn state, usage), its composer and follow-up queue, its Vial and companion strip.
+ * These are the SAME props one Thread used to receive when only one could be mounted,
+ * which is why two columns can stream at once without touching each other.
+ */
+export interface ConversationPane {
+  /** The Thread this column shows. */
+  thread: ThreadMeta
+  /** Whether it is hosted live on this session's agent (vs a cold replay). */
+  live: boolean
+  /** Whether this column is the FOCUSED one — where prompts and approvals land. */
+  focused: boolean
+  /** The session to seed a live view with (bound-this-session wins over the cursor). */
+  seedSessionId: string | null
+  /** This Thread's OWN agent-controls (#70), or null when none are seeded yet. */
+  controls: ThreadAgentControls | null
+  /** Who this Thread is when it belongs to a Mistro Bot (#446), else null. */
+  bot: BotIdentity | null
+  /** Edit / Start over for that Bot (#447); null for an ordinary Thread. */
+  botActions: BotHeaderActions | null
+  /** The key the live view mounts under (the Thread id, or its reset epoch). */
+  conversationKey: string
+}
+
+/**
+ * A connected Workspace's conversation OUTLET (ADR-0006, TB3 #48; panes V6). It no
+ * longer owns a Thread switcher or any selection/live-state — those are lifted to App
+ * (the unified sidebar drives selection; `workspace-threads` holds the per-Workspace
+ * live set, bound sessions, pane slots and focused Thread). This is a thin CONTROLLED
+ * view: given the connection and the App-chosen panes, it renders each one live
+ * (`Conversation`, binding its draft session on the first prompt) or, when the Thread
+ * isn't hosted on this session's agent, read-only from JSONL (`ColdThread`).
+ *
+ * SPLIT VIEW is just the same column rendered twice: two panes sit side by side under
+ * one shared side panel, divided by a single border. More than two is refused upstream
+ * (`MAX_PANES`) — the third session stays a tab.
  *
  * It stays MOUNTED (hidden) for a background Workspace so its turn keeps streaming.
- * The sidebar's per-Thread streaming / needs-attention indicators no longer depend
- * on this view reporting up: main pushes per-Thread status for ALL live Threads
- * (#53), so a background Workspace's blocked permission surfaces without it.
+ * The sidebar's per-Thread streaming / needs-attention indicators no longer depend on
+ * this view reporting up: main pushes per-Thread status for ALL live Threads (#53).
  *
- * Agent controls (#70): the active Thread's OWN Mode/Model/Reasoning-effort come in
- * as `controls`, sourced PER Thread from `workspace-threads` (seeded on connect/bind,
- * keyed by `threadId`). This removes the #66 primary-Thread gate — EVERY live Thread
- * (the auto-opened one, a New-thread draft #58, a continued Thread #33) now shows and
- * changes its own controls, with no risk of a sibling displaying the primary's values.
+ * Agent controls (#70): each pane's OWN Mode/Model/Reasoning-effort come in on its
+ * `ConversationPane`, sourced PER Thread from `workspace-threads`, so two columns can
+ * run different models and switching one never moves the other's chips.
  */
 export function ConnectedWorkspace({
   connection,
-  activeThread,
-  activeBot,
-  activeBotActions,
-  conversationKey,
-  isLive,
+  panes,
   isActive,
   busy,
-  seedSessionId,
-  controls,
   onSetConfig,
   onBound,
+  onFocusPane,
   onContinue,
   onCloseCold,
   onAuthExpired,
@@ -57,27 +84,8 @@ export function ConnectedWorkspace({
   threadStatuses,
 }: {
   connection: ThreadConnection
-  /** The Thread App chose to show (its remembered active Thread for this Workspace). */
-  activeThread: ThreadMeta
-  /**
-   * Who `activeThread` is when it belongs to a **Mistro Bot** (#446), else null.
-   * A Bot's conversation IS an ordinary Thread conversation (ADR-0027) — this only
-   * swaps the head for the Bot's identity and withdraws the agent-control pickers,
-   * because a Bot's behaviour is its profile and changing it means editing the Bot.
-   */
-  activeBot: BotIdentity | null
-  /** Edit / Start over for that Bot's header (#447); null for an ordinary Thread. */
-  activeBotActions: BotHeaderActions | null
-  /**
-   * The key the LIVE view is mounted under (#447). Normally the Thread id, exactly
-   * as before; after a "Start over" it changes once, which remounts `Conversation`
-   * so it drops the session it bound at mount and seeds the now-cleared cursor —
-   * see `bots/conversation-reset.ts`. Never derive this from the session id: it
-   * changes on every bind, and remounting mid-turn would drop a streaming view.
-   */
-  conversationKey: string
-  /** Whether `activeThread` is hosted live on this session's agent (vs cold replay). */
-  isLive: boolean
+  /** The columns to render, left to right (App's panes; 1 = no split, 2 = split). */
+  panes: readonly ConversationPane[]
   /**
    * Whether this is the ON-SCREEN Workspace (#84). A background Workspace stays
    * mounted (hidden), so the Changes panel gates its git-status subscription on this
@@ -88,20 +96,27 @@ export function ConnectedWorkspace({
    * Whether this Workspace has a streaming turn (#86). Threaded to the Changes panel:
    * the agent can `git commit` itself mid-turn, so the v1 concurrency guard disables the
    * user's commit affordance while `busy` (no concurrent user+agent commit; status
-   * re-reads at turn end). No locks/queues — just a disabled button + a hint.
+   * re-reads at turn end).
    */
   busy: boolean
-  /** The session to seed a live view with (bound-this-session wins over the cursor). */
-  seedSessionId: string | null
-  /** The active Thread's OWN agent-controls (#70), or null when none are seeded yet. */
-  controls: ThreadAgentControls | null
-  /** Change an agent control on the active Thread (#66/#70, ADR-0007): a bound session
-   *  fires the IPC; a null session is a draft pre-pick App caches to apply on bind (#75). */
-  onSetConfig: (axis: ThreadConfigAxis, value: string, sessionId: string | null) => void
+  /** Change an agent control on ONE pane's Thread (#66/#70, ADR-0007). */
+  onSetConfig: (
+    threadId: string,
+    axis: ThreadConfigAxis,
+    value: string,
+    sessionId: string | null,
+  ) => void
   /** A draft's first prompt bound its session — lift it (and its controls) to App. */
-  onBound: (sessionId: string, controls: ThreadAgentControls | null) => void
-  /** Promote the (cold) active Thread to live (Continue) — App hosts + reselects it. */
-  onContinue: () => void
+  onBound: (threadId: string, sessionId: string, controls: ThreadAgentControls | null) => void
+  /**
+   * Point focus at a column. Fired on pointer-down anywhere in a pane, so clicking into
+   * the right-hand conversation (its transcript, its composer) moves prompts, approvals
+   * and the tab strip's current tab there in one step — the guard that keeps a prompt
+   * from being sent to the column the user is no longer looking at.
+   */
+  onFocusPane: (threadId: string) => void
+  /** Promote a (cold) pane's Thread to live (Continue) — App hosts + reselects it. */
+  onContinue: (threadId: string) => void
   /** Back out of a cold view to the connection's primary live Thread. */
   onCloseCold: () => void
   /** Mid-session expiry (-32000): route to in-place re-auth with these methods. */
@@ -115,55 +130,96 @@ export function ConnectedWorkspace({
   /** Main-authored per-Thread status projected into Side Thread Surface tabs. */
   threadStatuses: ThreadStatusMap
 }): JSX.Element {
+  const focused = panes.find((pane) => pane.focused) ?? panes[0]
   return (
     // h-full on the row + chat column completes the height chain from <main> down to
     // `.conv` (100%): the transcript scrolls internally and the Composer pins to the
-    // bottom. The row is FULL-BLEED (t3code): the chat column carries the p-6 that
-    // <main> used to, and the panel sits flush against it — its border-l is the only
+    // bottom. The row is FULL-BLEED (t3code): each chat column carries the p-6 that
+    // <main> used to, and the panel sits flush against them — its border-l is the only
     // separator — stretching the full height to the window edges.
     <div className="flex h-full min-h-0 flex-1">
-      <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col gap-3 p-6">
-        {isLive ? (
-          <Conversation
-            key={conversationKey}
-            thread={{
-              agentId: connection.agentId,
-              threadId: activeThread.id,
-              workspaceId: connection.workspaceId,
-              workspaceDir: connection.workspaceDir,
-              sessionId: seedSessionId,
-              title: activeThread.title,
-            }}
-            bot={activeBot}
-            botActions={activeBotActions}
-            // A Bot's behaviour is its profile (ADR-0027 decision 5), so it gets no
-            // Mode / Model / Reasoning-effort picker: the Mode axis is exactly where
-            // its persona is selected, and a picker there is a one-click way to
-            // silently switch off the personality the user configured.
-            modes={activeBot ? null : (controls?.modes ?? null)}
-            models={activeBot ? null : (controls?.models ?? null)}
-            reasoningEffort={activeBot ? null : (controls?.reasoningEffort ?? null)}
-            onSetConfig={onSetConfig}
-            onAuthExpired={onAuthExpired}
-            onBound={onBound}
-            // A background Workspace stays mounted for streaming, but selection UI
-            // portals outside its hidden wrapper. Only the on-screen owner may mount it.
-            onAskInSideThread={isActive ? onAskInSideThread : undefined}
-          />
-        ) : (
-          <ColdThread key={activeThread.id} thread={activeThread} onClose={onCloseCold} onContinue={onContinue} />
-        )}
-      </div>
+      {panes.map((pane) => (
+        <section
+          key={pane.conversationKey}
+          id={panePanelId(pane.thread.id)}
+          role="tabpanel"
+          aria-labelledby={paneTabId(pane.thread.id)}
+          // The focused pane is a tab stop so Tab from the tab strip lands in the
+          // column the user is working in; the others are reachable only by clicking
+          // (or by focusing them, which makes them the focused pane).
+          tabIndex={pane.focused ? 0 : -1}
+          data-pane-slot={panes.indexOf(pane)}
+          data-pane-focused={pane.focused || undefined}
+          // Capture phase: the column takes focus BEFORE the click reaches a composer,
+          // so the first keystroke of a click-into-the-other-pane never goes to the
+          // wrong Thread's session.
+          onPointerDownCapture={() => {
+            if (!pane.focused) onFocusPane(pane.thread.id)
+          }}
+          className={cn(
+            'flex h-full min-h-0 min-w-0 flex-1 flex-col gap-3 p-6 outline-none',
+            // One seam between the columns, and an accent seam around the focused one:
+            // in split view the active column must be readable at a glance.
+            panes.indexOf(pane) > 0 && 'border-l border-border',
+            pane.focused && panes.length > 1
+              ? 'shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--bv-primary)_28%,transparent)]'
+              : undefined,
+          )}
+        >
+          {pane.live ? (
+            <Conversation
+              key={pane.conversationKey}
+              thread={{
+                agentId: connection.agentId,
+                threadId: pane.thread.id,
+                workspaceId: connection.workspaceId,
+                workspaceDir: connection.workspaceDir,
+                sessionId: pane.seedSessionId,
+                title: pane.thread.title,
+              }}
+              bot={pane.bot}
+              botActions={pane.botActions}
+              // A Bot's behaviour is its profile (ADR-0027 decision 5), so it gets no
+              // Mode / Model / Reasoning-effort picker: the Mode axis is exactly where
+              // its persona is selected, and a picker there is a one-click way to
+              // silently switch off the personality the user configured.
+              modes={pane.bot ? null : (pane.controls?.modes ?? null)}
+              models={pane.bot ? null : (pane.controls?.models ?? null)}
+              reasoningEffort={pane.bot ? null : (pane.controls?.reasoningEffort ?? null)}
+              onSetConfig={(axis, value, sessionId) =>
+                onSetConfig(pane.thread.id, axis, value, sessionId)
+              }
+              onAuthExpired={onAuthExpired}
+              onBound={(sessionId, boundControls) =>
+                onBound(pane.thread.id, sessionId, boundControls)
+              }
+              // A background Workspace stays mounted for streaming, but selection UI
+              // portals outside its hidden wrapper. Only the on-screen owner may mount it.
+              onAskInSideThread={isActive ? onAskInSideThread : undefined}
+            />
+          ) : (
+            <ColdThread
+              key={pane.thread.id}
+              thread={pane.thread}
+              onClose={onCloseCold}
+              onContinue={() => onContinue(pane.thread.id)}
+            />
+          )}
+        </section>
+      ))}
       {/* The right side panel (#193, ADR-0013): a t3code Sheet/tab surface stack, header-
           toggled and closed by default. Open Surfaces show as tabs (Review re-homes the
           streamed git panel #84 active-Workspace-only; Files is the slice-2 placeholder);
           zero open shows the launcher cards. Owns its per-Workspace state via the shared
-          side-panel-store; stays mounted while closed so ⌘P/⌃⇧G can open it. */}
+          side-panel-store; stays mounted while closed so ⌘P/⌃⇧G can open it.
+          It stays ONE panel per Workspace, not one per column: a Surface (a terminal, a
+          diff) belongs to the project, and the FOCUSED column's Thread is the one it
+          reports on (`activeThreadId`). */}
       <SurfacePanel
         workspaceId={connection.workspaceId}
         workspaceDir={connection.workspaceDir}
         agentId={connection.agentId}
-        activeThreadId={activeThread.id}
+        activeThreadId={focused?.thread.id ?? connection.threadId}
         isActive={isActive}
         busy={busy}
         renderSideThread={renderSideThread}

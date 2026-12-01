@@ -35,15 +35,31 @@ import {
  *   SURVIVES a `connect`-reset, so a re-warm keeps the cache (ADR-0007 keeps it OUT of
  *   the durable store, so a cold app-restart reopen has none — accepted/out of scope).
  *
+ * V6 (parallel sessions) adds `panes`: the 1–2 Threads on screen, LEFT TO RIGHT.
+ * `active` is the FOCUSED one and is always IN `panes`; a live Thread outside
+ * `panes` is tab-only (the strip lists it, clicking it loads it into the focused
+ * pane). The slot ORDER never follows focus — focusing the right-hand pane must not
+ * swap the two conversations under the user's eyes.
+ *
  * A pure reducer + derivation (no React, no IPC), like the nav/connection reducers.
  */
 export interface WorkspaceThreadState {
   live: ReadonlySet<string>
   bound: Readonly<Record<string, string>>
   active: string
+  /**
+   * The on-screen pane slots, left to right: one entry normally, two in split view.
+   * Every entry is a live Thread; `active` is one of them. Capped at
+   * {@link MAX_PANES} — more than two side-by-side columns is unreadable at this
+   * window size, so the third open Thread becomes a tab only (V6's ruling).
+   */
+  panes: readonly string[]
   config: Readonly<Record<string, ThreadAgentControls>>
   selected: Readonly<Record<string, Partial<Record<ThreadConfigAxis, string>>>>
 }
+
+/** How many conversation panes can be on screen at once (1 = no split). */
+export const MAX_PANES = 2
 
 export type WorkspaceThreadsState = Readonly<Record<string, WorkspaceThreadState>>
 
@@ -60,9 +76,17 @@ export type WorkspaceThreadsAction =
       controls: ThreadAgentControls | null
     }
   // A draft was minted or a cold Thread continued: host it live and make it active.
+  // It takes the FOCUSED pane slot, so a split view keeps its other column.
   | { type: 'open'; workspaceId: string; threadId: string }
-  // Switch which Thread the Workspace is showing (kept mounted when backgrounded).
+  // Switch which Thread the Workspace is showing (kept mounted when backgrounded):
+  // focus the pane already holding it, else load it into the focused pane.
   | { type: 'select'; workspaceId: string; threadId: string }
+  // Split view (V6): show `threadId` in the SECOND pane and focus it, hosting it
+  // live (a draft minted for the split arrives this way). A no-op when it is
+  // already the only pane's Thread — a column cannot show the same Thread twice.
+  | { type: 'split'; workspaceId: string; threadId: string }
+  // Collapse a split view onto the FOCUSED pane (the Thread the user is typing in).
+  | { type: 'unsplit'; workspaceId: string }
   // A draft's first prompt bound its session (`thread:bound`) — host it live without
   // changing `active`, record the session, and seed THIS Thread's controls (#70) from
   // the bind payload (null on a reuse — keep what's there, don't clobber with null).
@@ -112,6 +136,7 @@ export function workspaceThreadsReducer(
           live: new Set([action.threadId]),
           bound: action.sessionId ? { [action.threadId]: action.sessionId } : {},
           active: action.threadId,
+          panes: [action.threadId],
           config: action.controls ? { [action.threadId]: action.controls } : {},
           selected: cur?.selected ?? {},
         },
@@ -122,12 +147,36 @@ export function workspaceThreadsReducer(
       if (!cur) return state
       const live = new Set(cur.live)
       live.add(action.threadId)
-      return { ...state, [action.workspaceId]: { ...cur, live, active: action.threadId } }
+      const placed = placeInFocusedPane(cur, action.threadId)
+      return { ...state, [action.workspaceId]: { ...cur, live, ...placed } }
     }
     case 'select': {
       const cur = state[action.workspaceId]
-      if (!cur || cur.active === action.threadId) return state
-      return { ...state, [action.workspaceId]: { ...cur, active: action.threadId } }
+      if (!cur) return state
+      const placed = placeInFocusedPane(cur, action.threadId)
+      // Same-ref discipline: focusing the Thread that already has the focused slot
+      // must not churn the reducer (a sidebar re-click, a redundant connect re-select).
+      if (placed.active === cur.active && placed.panes === cur.panes) return state
+      return { ...state, [action.workspaceId]: { ...cur, ...placed } }
+    }
+    case 'split': {
+      const cur = state[action.workspaceId]
+      if (!cur) return state
+      // A column cannot show the Thread the OTHER column shows, and a one-slot
+      // layout cannot duplicate its only Thread into a second column.
+      if (cur.panes.length === 1 && cur.panes[0] === action.threadId) return state
+      const live = cur.live.has(action.threadId)
+        ? cur.live
+        : new Set([...cur.live, action.threadId])
+      // Left column stays put; the split always occupies the RIGHT slot.
+      const panes = [cur.panes[0], action.threadId]
+      return { ...state, [action.workspaceId]: { ...cur, live, panes, active: action.threadId } }
+    }
+    case 'unsplit': {
+      const cur = state[action.workspaceId]
+      if (!cur || cur.panes.length < MAX_PANES) return state
+      // Collapse onto the FOCUSED pane: the one the user is typing in survives.
+      return { ...state, [action.workspaceId]: { ...cur, panes: [cur.active] } }
     }
     case 'bind': {
       const cur = state[action.workspaceId]
@@ -162,9 +211,16 @@ export function workspaceThreadsReducer(
       delete config[action.threadId]
       const selected = { ...cur.selected }
       delete selected[action.threadId] // drop its cached picks too (#72)
-      // `active` is left to the caller: deleting the active Thread is paired with a
-      // `select` back to the connection's primary Thread (which is never deletable).
-      return { ...state, [action.workspaceId]: { ...cur, live, bound, config, selected } }
+      // A deleted Thread also leaves its pane slot. The FOCUSED pane falls back to
+      // the surviving slot when there was a split; when it was the only pane,
+      // `active` stays put and the caller's paired `select` back to the
+      // connection's primary Thread (never deletable) refills the slot — the same
+      // contract as before panes existed.
+      const panes = cur.panes.filter((pane) => pane !== action.threadId)
+      const active = panes.includes(cur.active)
+        ? cur.active
+        : (panes[0] ?? cur.active)
+      return { ...state, [action.workspaceId]: { ...cur, live, bound, config, selected, panes, active } }
     }
     case 'remove-workspace': {
       // Drop the removed Workspace's entire entry. Same-ref discipline: a Workspace
@@ -210,6 +266,23 @@ export function workspaceThreadsReducer(
 }
 
 /**
+ * Show `threadId` in the FOCUSED pane slot (V6). Selecting is the one gesture that
+ * either focuses an already-visible column or loads the clicked Thread into the
+ * column the user is working in — it never reorders the layout, and never takes a
+ * Thread away from the OTHER column (that would swap two conversations out from
+ * under each other). Returns the `panes`/`active` pair to merge into the state, and
+ * reuses the existing `panes` array on a pure focus change so a redundant select
+ * keeps the same reference.
+ */
+function placeInFocusedPane(
+  cur: WorkspaceThreadState,
+  threadId: string,
+): Pick<WorkspaceThreadState, 'panes' | 'active'> {
+  if (cur.panes.includes(threadId)) return { panes: cur.panes, active: threadId }
+  return { panes: cur.panes.map((pane) => (pane === cur.active ? threadId : pane)), active: threadId }
+}
+
+/**
  * Apply an agent-control change to a Thread's controls bundle (#70), returning a
  * NEW `ThreadAgentControls` with only the targeted nested current updated — or the
  * SAME ref when the axis isn't advertised (null) or the value is already current, so
@@ -241,6 +314,20 @@ export function workspaceThreadStateFor(
 ): WorkspaceThreadState | null {
   if (!workspaceId) return null
   return state[workspaceId] ?? null
+}
+
+/**
+ * A Workspace's on-screen pane slots (1–2 Thread ids, left to right) — empty for a
+ * Workspace with no live-state. App renders exactly these, in this order, and the
+ * chrome bar's tab strip reads the same array, so the columns and the tabs can never
+ * disagree about which sessions are visible or which one is focused (`active`).
+ */
+export function panesOf(
+  state: WorkspaceThreadsState,
+  workspaceId: string | null,
+): readonly string[] {
+  if (!workspaceId) return []
+  return state[workspaceId]?.panes ?? []
 }
 
 /**

@@ -1,5 +1,12 @@
 import { describe, it, expect } from 'vitest'
-import { CHROME_MAX_TABS, UNTITLED_TAB, deriveChromeTabs, tabTitle } from './chrome-tabs'
+import {
+  CHROME_MAX_TABS,
+  UNTITLED_TAB,
+  deriveChromeTabs,
+  panePanelId,
+  paneTabId,
+  tabTitle,
+} from './chrome-tabs'
 import type { UnifiedThreadRow } from '../shell/unified-threads'
 
 /**
@@ -85,6 +92,79 @@ describe('deriveChromeTabs', () => {
   it('has no active tab when the selection belongs to another Workspace', () => {
     const { tabs } = deriveChromeTabs({ rows: [row('a')], selectedThreadId: 'elsewhere' })
     expect(tabs.map((tab) => tab.active)).toEqual([false])
+  })
+})
+
+describe('deriveChromeTabs — pane slots (V6)', () => {
+  it('orders the strip by PANE SLOT, left to right, whatever the selection is', () => {
+    const { tabs } = deriveChromeTabs({
+      rows: [row('c'), row('a'), row('b')],
+      selectedThreadId: 'b',
+      panes: ['a', 'b'],
+    })
+    expect(tabs.map((tab) => tab.threadId)).toEqual(['a', 'b', 'c'])
+    expect(tabs.map((tab) => tab.pane)).toEqual([0, 1, null])
+  })
+
+  it('gives every open Thread a tab but only paned ones a slot', () => {
+    const { tabs } = deriveChromeTabs({
+      rows: [row('a'), row('b'), row('tab-only')],
+      selectedThreadId: 'a',
+      panes: ['a', 'b'],
+    })
+    expect(tabs.map((tab) => [tab.threadId, tab.pane, tab.active])).toEqual([
+      ['a', 0, true],
+      ['b', 1, false],
+      ['tab-only', null, false],
+    ])
+  })
+
+  it('does not re-sort the strip when focus moves between the two panes', () => {
+    const rows = [row('a'), row('b'), row('c')]
+    const left = deriveChromeTabs({ rows, selectedThreadId: 'a', panes: ['a', 'b'] })
+    const right = deriveChromeTabs({ rows, selectedThreadId: 'b', panes: ['a', 'b'] })
+    expect(left.tabs.map((tab) => tab.threadId)).toEqual(right.tabs.map((tab) => tab.threadId))
+    expect(left.tabs.map((tab) => tab.active)).toEqual([true, false, false])
+    expect(right.tabs.map((tab) => tab.active)).toEqual([false, true, false])
+  })
+
+  it('keeps a pane tab visible past the cap (the columns lead the strip)', () => {
+    const rows = Array.from({ length: CHROME_MAX_TABS + 2 }, (_, i) => row(`t${i}`))
+    const { tabs, overflow } = deriveChromeTabs({
+      rows,
+      selectedThreadId: `t${CHROME_MAX_TABS + 1}`,
+      panes: [`t${CHROME_MAX_TABS + 1}`],
+    })
+    expect(tabs[0].threadId).toBe(`t${CHROME_MAX_TABS + 1}`)
+    expect(tabs[0].pane).toBe(0)
+    expect(overflow).toBe(rows.length - CHROME_MAX_TABS)
+  })
+
+  it('leaves a tab-only selection with no slot (the strip only reports what is on screen)', () => {
+    const { tabs } = deriveChromeTabs({
+      rows: [row('a'), row('b')],
+      selectedThreadId: 'a',
+      panes: ['b'],
+    })
+    expect(tabs.map((tab) => [tab.threadId, tab.pane])).toEqual([
+      ['b', 0],
+      ['a', null],
+    ])
+  })
+
+  it('is unchanged for a one-pane Workspace (V1 behaviour preserved)', () => {
+    const { tabs } = deriveChromeTabs({
+      rows: [row('a'), row('b', { live: false })],
+      selectedThreadId: 'a',
+      panes: ['a'],
+    })
+    expect(tabs.map((tab) => tab.threadId)).toEqual(['a'])
+    expect(tabs[0]).toMatchObject({ pane: 0, active: true })
+  })
+
+  it('names the panel/tab id pair the same way on both sides', () => {
+    expect(panePanelId('t1')).toBe('conversation-pane-t1')
+    expect(paneTabId('t1')).toBe('conversation-tab-t1')
   })
 })
 

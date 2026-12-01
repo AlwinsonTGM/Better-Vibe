@@ -5,6 +5,7 @@ import {
   currentConfigValue,
   draftControls,
   initialWorkspaceThreads,
+  panesOf,
   reassertions,
   selectedFor,
   workspaceThreadsReducer,
@@ -413,9 +414,116 @@ describe('per-Thread agent-controls config (#70)', () => {
   })
 })
 
+describe('panes (V6: parallel side-by-side sessions)', () => {
+  /** A connected Workspace showing one Thread, the state every case starts from. */
+  function connected(threadId = 'a'): WorkspaceThreadsState {
+    return workspaceThreadsReducer(initialWorkspaceThreads, {
+      type: 'connect',
+      workspaceId: 'w1',
+      threadId,
+      sessionId: null,
+      controls: null,
+    })
+  }
+
+  it('connect seeds ONE pane holding the auto-opened Thread', () => {
+    expect(connected().w1.panes).toEqual(['a'])
+    expect(panesOf(connected(), 'w1')).toEqual(['a'])
+  })
+
+  it('open loads the Thread into the focused pane and keeps the other column', () => {
+    let s = connected('a')
+    s = workspaceThreadsReducer(s, { type: 'split', workspaceId: 'w1', threadId: 'b' })
+    // Focus is on b (the right column), so the draft takes the RIGHT slot and the
+    // left column keeps showing a — a split survives opening a new chat.
+    s = workspaceThreadsReducer(s, { type: 'open', workspaceId: 'w1', threadId: 'draft' })
+    expect(s.w1.panes).toEqual(['a', 'draft'])
+    expect(s.w1.active).toBe('draft')
+    expect([...s.w1.live].sort()).toEqual(['a', 'b', 'draft'])
+  })
+
+  it('select FOCUSES the pane already showing the Thread instead of reordering', () => {
+    let s = connected('a')
+    s = workspaceThreadsReducer(s, { type: 'split', workspaceId: 'w1', threadId: 'b' })
+    const split = s
+    s = workspaceThreadsReducer(s, { type: 'select', workspaceId: 'w1', threadId: 'a' })
+    expect(s.w1.panes).toBe(split.w1.panes) // same array: the layout did not move
+    expect(s.w1.panes).toEqual(['a', 'b'])
+    expect(s.w1.active).toBe('a')
+  })
+
+  it('select of a tab-only Thread loads it into the focused pane', () => {
+    let s = connected('a')
+    s = workspaceThreadsReducer(s, { type: 'open', workspaceId: 'w1', threadId: 'b' })
+    // One pane, so b replaced a in the slot; a is live but tab-only.
+    expect(s.w1.panes).toEqual(['b'])
+    s = workspaceThreadsReducer(s, { type: 'select', workspaceId: 'w1', threadId: 'a' })
+    expect(s.w1.panes).toEqual(['a'])
+    expect(s.w1.active).toBe('a')
+  })
+
+  it('select returns the same state reference when the focused slot already holds it', () => {
+    const s = connected('a')
+    expect(workspaceThreadsReducer(s, { type: 'select', workspaceId: 'w1', threadId: 'a' })).toBe(s)
+  })
+
+  it('split shows a second column on the right, focuses it, and hosts it live', () => {
+    const s = workspaceThreadsReducer(connected('a'), {
+      type: 'split',
+      workspaceId: 'w1',
+      threadId: 'b',
+    })
+    expect(s.w1.panes).toEqual(['a', 'b'])
+    expect(s.w1.active).toBe('b')
+    expect(s.w1.live.has('b')).toBe(true)
+  })
+
+  it('split refuses to duplicate the only visible Thread into a second column', () => {
+    const s = connected('a')
+    expect(workspaceThreadsReducer(s, { type: 'split', workspaceId: 'w1', threadId: 'a' })).toBe(s)
+  })
+
+  it('split replaces the right column and leaves the left one alone', () => {
+    let s = connected('a')
+    s = workspaceThreadsReducer(s, { type: 'split', workspaceId: 'w1', threadId: 'b' })
+    s = workspaceThreadsReducer(s, { type: 'split', workspaceId: 'w1', threadId: 'c' })
+    expect(s.w1.panes).toEqual(['a', 'c'])
+    expect(s.w1.active).toBe('c')
+  })
+
+  it('unsplit collapses onto the FOCUSED pane', () => {
+    let s = connected('a')
+    s = workspaceThreadsReducer(s, { type: 'split', workspaceId: 'w1', threadId: 'b' })
+    s = workspaceThreadsReducer(s, { type: 'select', workspaceId: 'w1', threadId: 'a' })
+    s = workspaceThreadsReducer(s, { type: 'unsplit', workspaceId: 'w1' })
+    expect(s.w1.panes).toEqual(['a'])
+    expect(s.w1.active).toBe('a')
+    expect(s.w1.live.has('b')).toBe(true) // b stays open as a tab-only session
+  })
+
+  it('unsplit is a no-op without a split and on an unconnected Workspace', () => {
+    const s = connected('a')
+    expect(workspaceThreadsReducer(s, { type: 'unsplit', workspaceId: 'w1' })).toBe(s)
+    expect(workspaceThreadsReducer(s, { type: 'unsplit', workspaceId: 'w9' })).toBe(s)
+  })
+
+  it('remove drops the deleted Thread from its pane and refocuses the survivor', () => {
+    let s = connected('a')
+    s = workspaceThreadsReducer(s, { type: 'split', workspaceId: 'w1', threadId: 'b' })
+    s = workspaceThreadsReducer(s, { type: 'remove', workspaceId: 'w1', threadId: 'b' })
+    expect(s.w1.panes).toEqual(['a'])
+    expect(s.w1.active).toBe('a')
+  })
+
+  it('panesOf is empty for an unconnected or unselected Workspace', () => {
+    expect(panesOf(connected('a'), 'w9')).toEqual([])
+    expect(panesOf(connected('a'), null)).toEqual([])
+  })
+})
+
 describe('workspaceThreadStateFor', () => {
   const state: WorkspaceThreadsState = {
-    w1: { live: new Set(['t1']), bound: {}, active: 't1', config: {}, selected: {} },
+    w1: { live: new Set(['t1']), bound: {}, active: 't1', panes: ['t1'], config: {}, selected: {} },
   }
   it('returns a Workspace live-state', () => {
     expect(workspaceThreadStateFor(state, 'w1')?.active).toBe('t1')

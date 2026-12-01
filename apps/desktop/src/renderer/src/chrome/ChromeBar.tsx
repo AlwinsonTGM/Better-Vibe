@@ -1,14 +1,23 @@
-import { useState, type JSX, type MouseEvent } from 'react'
+import {
+  useRef,
+  useState,
+  type JSX,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type MouseEvent,
+  type ReactNode,
+} from 'react'
 import {
   ArrowLeft,
   ArrowRight,
   ChevronsUpDown,
+  Columns2,
   Copy,
   GitBranch,
   Menu as MenuIcon,
   Minus,
   Monitor,
   PanelLeft,
+  Plus,
   Search,
   Square,
   Sparkles,
@@ -31,7 +40,7 @@ import {
 } from './chrome-drag'
 import { resolveBranchChip } from './chrome-branch'
 import { resolveChromeStatus, type ChromeStatus } from './chrome-status'
-import { deriveChromeTabs, type ChromeTab } from './chrome-tabs'
+import { deriveChromeTabs, panePanelId, paneTabId, rovingTabTarget, type ChromeTab } from './chrome-tabs'
 import { useGitBranch } from './use-git-branch'
 import { useWindowState } from './use-window-state'
 
@@ -60,10 +69,12 @@ export function ChromeBar({
   nav,
   workspaceFlags,
   rows,
+  panes = [],
   collapsed,
   onSelectThread,
   onToggleSidebar,
   onNewThread,
+  onToggleSplit,
   onOpenSearch,
   onOpenSkills,
   onOpenSettings,
@@ -71,6 +82,8 @@ export function ChromeBar({
   onNavForward,
   canGoBack = false,
   canGoForward = false,
+  rightActions = null,
+  sidebarHoverProps = null,
 }: {
   /** Persisted Workspaces — the selected one supplies the branch chip's directory. */
   workspaces: ListMetadataResult
@@ -80,13 +93,26 @@ export function ChromeBar({
   workspaceFlags: Readonly<Record<string, WorkspaceFlags>>
   /** The selected Workspace's unified Thread rows (cold + live). */
   rows: readonly UnifiedThreadRow[]
+  /**
+   * The selected Workspace's on-screen pane slots, left to right (`panesOf`). Two
+   * entries mean SPLIT VIEW: the strip marks both columns and its split toggle
+   * reads as pressed. Empty for a Workspace with no live session.
+   */
+  panes?: readonly string[]
   /** Whether the left sidebar is collapsed — the toggle's state + label. */
   collapsed: boolean
-  /** Open a Thread from the strip. */
+  /** Open a Thread from the strip: focuses its column, or loads the focused one. */
   onSelectThread: (workspaceId: string, threadId: string) => void
   /** Collapse/expand the sidebar (App's own toggle). Disabled when not provided. */
   onToggleSidebar?: () => void
+  /** Start a new session — the strip's + (it lands in the FOCUSED pane). */
   onNewThread?: () => void
+  /**
+   * Split / merge the conversation columns (V6). Split adds the second column (an
+   * already-open session, or a new one when this Workspace has only one) and merge
+   * collapses onto the focused pane. Disabled when not provided.
+   */
+  onToggleSplit?: () => void
   onOpenSearch?: () => void
   onOpenSkills?: () => void
   onOpenSettings?: () => void
@@ -95,6 +121,18 @@ export function ChromeBar({
   onNavForward?: () => void
   canGoBack?: boolean
   canGoForward?: boolean
+  /**
+   * App-owned layout controls for the right cluster (open-in-editor, side panel,
+   * terminal). They are the shell's own verbs rather than the bar's, so the bar
+   * renders whatever it is handed and draws nothing when it is handed nothing.
+   */
+  rightActions?: ReactNode
+  /**
+   * Hover-to-peek intent for the collapsed sidebar (`shell/sidebar-peek.ts`). The
+   * toggle moved here from the retired #113 header, and the peek follows the toggle,
+   * so the shared controller's handlers arrive through this seam.
+   */
+  sidebarHoverProps?: { onMouseEnter: () => void; onMouseLeave: () => void } | null
 }): JSX.Element {
   const platform = chromePlatformOf(navigator.userAgent)
   const windowState = useWindowState()
@@ -103,7 +141,13 @@ export function ChromeBar({
     workspaces.find((workspace) => workspace.id === selectedWorkspaceId)?.dir ?? null
   const branch = resolveBranchChip(useGitBranch(workspaceDir))
   const status = resolveChromeStatus({ selectedWorkspaceId, workspaceFlags, rows })
-  const { tabs, overflow } = deriveChromeTabs({ rows, selectedThreadId: nav.selectedThreadId })
+  const { tabs, overflow } = deriveChromeTabs({
+    rows,
+    selectedThreadId: nav.selectedThreadId,
+    panes,
+  })
+  const splitOpen = panes.length > 1
+
 
   /**
    * Double-click the (non-interactive) bar background to toggle maximize. Windows does
@@ -139,15 +183,21 @@ export function ChromeBar({
           onOpenSkills={onOpenSkills}
           onOpenSettings={onOpenSettings}
         />
-        <IconButton
-          size="icon-sm"
-          aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-          title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-          disabled={!onToggleSidebar}
-          onClick={onToggleSidebar}
+        <span
+          className="flex items-center"
+          onMouseEnter={sidebarHoverProps?.onMouseEnter}
+          onMouseLeave={sidebarHoverProps?.onMouseLeave}
         >
-          <PanelLeft className="size-4" aria-hidden />
-        </IconButton>
+          <IconButton
+            size="icon-sm"
+            aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            disabled={!onToggleSidebar}
+            onClick={onToggleSidebar}
+          >
+            <PanelLeft className="size-4" aria-hidden />
+          </IconButton>
+        </span>
         <IconButton
           size="icon-sm"
           aria-label="Back"
@@ -177,19 +227,26 @@ export function ChromeBar({
         </IconButton>
       </div>
 
-      {/* Center-left: the open Threads. The strip is bounded (CHROME_MAX_TABS) so the
-          bar's right cluster can never be pushed off the window by a long history. */}
+      {/* Center-left: the open Threads, one tab per session and one column per pane.
+          The strip is bounded (CHROME_MAX_TABS) so the bar's right cluster can never
+          be pushed off the window by a long history. It also owns the session verbs:
+          + starts one in the focused pane, the split toggle adds/removes the second
+          column. */}
       <TabStrip
         tabs={tabs}
         overflow={overflow}
         workspaceId={selectedWorkspaceId}
         onSelectThread={onSelectThread}
+        onNewThread={onNewThread}
+        onToggleSplit={onToggleSplit}
+        splitOpen={splitOpen}
       />
 
       <div className="flex-1 [-webkit-app-region:drag]" />
 
       {/* Right cluster: what the agents are doing, where the code lives, window verbs. */}
       <div data-no-drag className="flex items-center gap-1.5 [-webkit-app-region:no-drag]">
+        {rightActions}
         <StatusPill status={status} />
         {branch.branch && <BranchChip branch={branch.branch} upstream={branch.upstream} detail={branch.detail} />}
         {showsWindowControls(platform) && <WindowControls state={windowState} />}
@@ -251,53 +308,102 @@ function AppMenu({
  * Prism glass primitive, so it picks up the palette's tint, 1px alpha border, inner
  * specular highlight and elevation without the bar owning any of that recipe.
  *
- * Semantics: real buttons with `aria-current="page"`, NOT the ARIA tab widget. A
- * `role="tablist"` promises roving tabindex, arrow-key movement and a `tabpanel` that
- * the tabs control — and what these switch is the app's routed conversation outlet,
- * not a panel inside the bar. Plain buttons keep every tab in the natural tab order
- * and still announce as current, which is what the strip actually is: a set of open
- * Threads, one of them current. V6 upgrades this to a real tab widget when
- * side-by-side panes exist and the outlet really becomes a panel.
+ * Semantics (V6 promotion of V1's `aria-current` buttons): a real ARIA TAB WIDGET.
+ * Once side-by-side panes exist the outlet really is a set of panels — each pane is a
+ * `role="tabpanel"` — so the strip honours what `role="tablist"` promises: roving
+ * tabindex (only the selected tab is in the tab order), ArrowLeft/ArrowRight/Home/End
+ * moving selection with AUTOMATIC activation (the way the strip behaves with a mouse),
+ * and `aria-controls` on every tab that owns a panel. A tab whose Thread is open but
+ * not on screen (a third session, tab-only) is still a tab — clicking it loads it into
+ * the focused column — and it carries no `aria-controls`, because no panel of that id
+ * exists until it lands in a column.
+ *
+ * The two session verbs live here rather than in the App menu because they act on the
+ * STRIP: `+` starts a session in the focused pane, and the split toggle adds or removes
+ * the second column.
  */
 function TabStrip({
   tabs,
   overflow,
   workspaceId,
   onSelectThread,
+  onNewThread,
+  onToggleSplit,
+  splitOpen,
 }: {
   tabs: ChromeTab[]
   overflow: number
   workspaceId: string | null
   onSelectThread: (workspaceId: string, threadId: string) => void
+  onNewThread?: () => void
+  onToggleSplit?: () => void
+  splitOpen: boolean
 }): JSX.Element | null {
-  if (tabs.length === 0) return null
+  // Roving tabindex: the DOM node of each tab, so an arrow key can move REAL focus to
+  // the tab it just selected (the panel follows through the ordinary selection path).
+  const nodes = useRef(new Map<string, HTMLButtonElement>())
+  if (tabs.length === 0 && !onNewThread) return null
+  const rovingIndex = Math.max(
+    0,
+    tabs.findIndex((tab) => tab.active),
+  )
+
+  function select(threadId: string): void {
+    if (workspaceId) onSelectThread(workspaceId, threadId)
+  }
+
+  function onTabKeyDown(event: ReactKeyboardEvent<HTMLButtonElement>, threadId: string): void {
+    const current = tabs.findIndex((tab) => tab.threadId === threadId)
+    const target = rovingTabTarget(event.key, current, tabs.length)
+    if (target === null) return
+    event.preventDefault()
+    const next = tabs[target]
+    if (!next) return
+    select(next.threadId)
+    nodes.current.get(next.threadId)?.focus()
+  }
+
   return (
     <div
       data-no-drag
-      role="group"
-      aria-label="Open threads"
       className="flex min-w-0 items-center gap-1 [-webkit-app-region:no-drag]"
     >
-      {tabs.map((tab) => (
-        <button
-          key={tab.threadId}
-          type="button"
-          aria-current={tab.active ? 'page' : undefined}
-          title={tab.title}
-          onClick={() => workspaceId && onSelectThread(workspaceId, tab.threadId)}
-          className={cn(
-            'group flex h-7.5 max-w-[168px] min-w-0 items-center gap-1.5 px-2.5 text-[12px] outline-none',
-            'transition-colors duration-[var(--bv-dur-2)] ease-[var(--bv-ease-standard)]',
-            'rounded-[var(--bv-v2-r-sm)] focus-visible:ring-2 focus-visible:ring-primary/40',
-            tab.active
-              ? 'bv-glass text-foreground'
-              : 'text-muted-foreground hover:bg-[var(--bv-hover-wash)] hover:text-foreground',
-          )}
-        >
-          <TabDot tab={tab} />
-          <span className="truncate">{tab.title}</span>
-        </button>
-      ))}
+      <div role="tablist" aria-label="Open threads" className="flex min-w-0 items-center gap-1">
+        {tabs.map((tab, index) => (
+          <button
+            key={tab.threadId}
+            type="button"
+            role="tab"
+            id={paneTabId(tab.threadId)}
+            aria-selected={tab.active}
+            aria-controls={tab.pane === null ? undefined : panePanelId(tab.threadId)}
+            tabIndex={index === rovingIndex ? 0 : -1}
+            ref={(node) => {
+              if (node) nodes.current.set(tab.threadId, node)
+              else nodes.current.delete(tab.threadId)
+            }}
+            title={
+              tab.pane === null
+                ? `${tab.title} — opens in the focused column`
+                : `${tab.title} — column ${tab.pane + 1}`
+            }
+            onClick={() => select(tab.threadId)}
+            onKeyDown={(event) => onTabKeyDown(event, tab.threadId)}
+            className={cn(
+              'group flex h-7.5 max-w-[168px] min-w-0 items-center gap-1.5 px-2.5 text-[12px] outline-none',
+              'transition-colors duration-[var(--bv-dur-2)] ease-[var(--bv-ease-standard)]',
+              'rounded-[var(--bv-v2-r-sm)] focus-visible:ring-2 focus-visible:ring-primary/40',
+              tab.active
+                ? 'bv-glass text-foreground'
+                : 'text-muted-foreground hover:bg-[var(--bv-hover-wash)] hover:text-foreground',
+            )}
+          >
+            <TabDot tab={tab} />
+            <span className="truncate">{tab.title}</span>
+            {tab.pane !== null && splitOpen && <PaneOrdinal slot={tab.pane} />}
+          </button>
+        ))}
+      </div>
       {overflow > 0 && (
         <span
           className="shrink-0 rounded-[var(--bv-v2-r-xs)] px-1.5 py-0.5 text-[10px] font-medium tracking-[var(--bv-track-micro)] text-muted-foreground"
@@ -306,7 +412,47 @@ function TabStrip({
           +{overflow}
         </span>
       )}
+      <IconButton
+        size="icon-sm"
+        aria-label="New session"
+        title="New session — opens in the focused column"
+        disabled={!onNewThread}
+        onClick={onNewThread}
+      >
+        <Plus className="size-4" aria-hidden />
+      </IconButton>
+      <IconButton
+        size="icon-sm"
+        aria-label={splitOpen ? 'Merge panes' : 'Split view'}
+        title={
+          splitOpen
+            ? 'Merge the columns into one'
+            : 'Split view — a second session beside this one'
+        }
+        aria-pressed={splitOpen}
+        className={splitOpen ? 'bg-primary/15 text-primary' : undefined}
+        disabled={!onToggleSplit || !workspaceId}
+        onClick={onToggleSplit}
+      >
+        <Columns2 className="size-4" aria-hidden />
+      </IconButton>
     </div>
+  )
+}
+
+/**
+ * Which column a split tab fills, as a micro numeral — the only cue that two of the
+ * tabs are the two halves of the screen. Colour is never the sole signal, and the
+ * numeral is redundant with the tab's `title` and the panels' own landmarks.
+ */
+function PaneOrdinal({ slot }: { slot: number }): JSX.Element {
+  return (
+    <span
+      aria-hidden
+      className="shrink-0 rounded-[var(--bv-v2-r-xs)] border border-border px-1 text-[9px] leading-3.5 text-muted-foreground"
+    >
+      {slot + 1}
+    </span>
   )
 }
 

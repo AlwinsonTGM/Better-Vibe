@@ -21,12 +21,13 @@ import {
 } from './connection/connections'
 import {
   initialWorkspaceThreads,
+  panesOf,
   workspaceThreadsReducer,
   workspaceThreadStateFor,
   selectedFor,
   type WorkspaceThreadState,
 } from './connection/workspace-threads'
-import { ConnectedWorkspace } from './connection/ConnectedWorkspace'
+import { ConnectedWorkspace, type ConversationPane } from './connection/ConnectedWorkspace'
 import {
   routeThreadSelection,
   seedSessionId,
@@ -51,13 +52,12 @@ import {
 import type { MessageSelection } from './conversation/message-selection'
 import { replayCache, wireReplayCacheInvalidation } from './conversation/replay-cache'
 import { setWorkspaceControls, workspaceControlsKey } from './connection/workspace-controls-store'
-import { ArrowLeft, ArrowRight, PanelLeft, PanelRight, Terminal } from 'lucide-react'
+import { PanelRight, Terminal } from 'lucide-react'
 import { IconButton } from './ui/icon-button'
 import { OpenInEditorButton } from './editors/OpenInEditorButton'
 import { SearchPalette } from './search/SearchPalette'
 import { SkillsView } from './skills/SkillsView'
 import { Shell, type WorkspaceFlags } from './shell/Shell'
-import { Logo } from './shell/logo'
 import { firstRunState } from './shell/first-run'
 import { installBannerMessage } from './shell/install-banner'
 import { InstallBanner } from './shell/InstallBanner'
@@ -71,7 +71,6 @@ import {
   SIDEBAR_COLLAPSE_QUERY,
   nextSidebarToggle,
   resolveSidebarLayout,
-  sidebarToggleExpands,
 } from './shell/sidebar-responsive'
 import { useSidebarPeek } from './shell/sidebar-peek'
 import { useMediaQuery } from './lib/use-media-query'
@@ -404,6 +403,58 @@ export function App(): JSX.Element {
       const meta = threadsForWorkspace(recents, workspaceId).find((t) => t.id === threadId)
       if (meta) void continueColdThread(meta)
     }
+  }
+
+  /**
+   * Point navigation at a Thread WITHOUT the abandon-draft reconciliation a sidebar
+   * click runs. Two moves need exactly this (V6): focusing the column the user just
+   * clicked into, and putting a new session in the second column. In both, the Thread
+   * being left behind is still ON SCREEN in the other column — discarding its empty
+   * draft would delete a conversation the user can see.
+   */
+  function pointNavigationAt(workspaceId: string, threadId: string): void {
+    navDispatch({ type: 'select-thread', workspaceId, threadId })
+  }
+
+  /**
+   * Focus a COLUMN (V6). Prompts, approvals and the tab strip's current tab all
+   * follow this pointer, so clicking into the right-hand conversation is what makes
+   * the next prompt that column's — never the one you were last in.
+   */
+  function focusPane(workspaceId: string, threadId: string): void {
+    const wts = workspaceThreadStateFor(workspaceThreads, workspaceId)
+    if (!wts) return
+    // Already there: no dispatch at all (and no re-render of either column).
+    if (wts.active === threadId && nav.selectedThreadId === threadId) return
+    if (wts.panes.includes(threadId)) {
+      pointNavigationAt(workspaceId, threadId)
+      wtDispatch({ type: 'select', workspaceId, threadId })
+      return
+    }
+    // A cold replayed pane has no live entry: hosting it is the ordinary select path.
+    selectThreadInNavigation({ workspaceId, threadId })
+  }
+
+  /**
+   * Split / merge the conversation columns (V6). Splitting opens a SECOND session
+   * beside the first: the most recent other open Thread when the Workspace has one,
+   * else a fresh draft — so the button always yields two columns to work in. Merging
+   * collapses onto the FOCUSED column, keeping whatever is open as a tab.
+   */
+  function toggleSplitPane(): void {
+    const workspaceId = nav.selectedWorkspaceId
+    if (!workspaceId) return
+    const wts = workspaceThreadStateFor(workspaceThreads, workspaceId)
+    if (!wts) return
+    if (wts.panes.length > 1) {
+      wtDispatch({ type: 'unsplit', workspaceId })
+      return
+    }
+    const other =
+      rows.find((row) => row.live && row.thread.id !== wts.active)?.thread.id ??
+      crypto.randomUUID()
+    wtDispatch({ type: 'split', workspaceId, threadId: other })
+    pointNavigationAt(workspaceId, other)
   }
 
   /**
@@ -879,13 +930,33 @@ export function App(): JSX.Element {
     const wts = workspaceThreadStateFor(workspaceThreads, conn.workspaceId)
     const cold = threadsForWorkspace(recents, conn.workspaceId)
     const activeId = wts?.active ?? conn.threadId
-    const activeThread =
-      [...liveMetasFor(conn, cold, wts, bots), ...cold].find((t) => t.id === activeId) ?? synthConnectionMeta(conn)
-    // Route + seed via the same pure helpers the cold list uses: live-set membership
-    // decides live-vs-cold; a session bound this session wins over the persisted cursor.
+    const metas = [...liveMetasFor(conn, cold, wts, bots), ...cold]
+    // The COLUMNS to render (V6): the Workspace's pane slots, left to right, each
+    // resolved to its Thread. `panesOf` is the same array the chrome bar's tab strip
+    // reads, so the columns and the tabs can never disagree about what is visible.
+    // Route + seed per Thread via the same pure helpers the cold list uses: live-set
+    // membership decides live-vs-cold; a session bound this session wins over the
+    // persisted cursor.
     const liveIds = wts?.live ?? new Set([conn.threadId])
-    const isLive = routeThreadSelection(activeThread, liveIds) === 'live'
-    const seed = seedSessionId(activeThread, wts?.bound ?? {})
+    const slotIds = panesOf(workspaceThreads, conn.workspaceId)
+    const paneIds = slotIds.length > 0 ? slotIds : [activeId]
+    const focusedId = paneIds.includes(activeId) ? activeId : paneIds[0]
+    const panes: ConversationPane[] = paneIds.map((threadId) => {
+      const thread = metas.find((meta) => meta.id === threadId) ?? synthConnectionMeta(conn)
+      const bot = botIdentityFor(thread.id)
+      return {
+        thread,
+        live: routeThreadSelection(thread, liveIds) === 'live',
+        focused: thread.id === focusedId,
+        seedSessionId: seedSessionId(thread, wts?.bound ?? {}),
+        controls: resolveActiveControls(workspaceThreads, conn, thread.id, window.localStorage),
+        bot,
+        botActions: botActionsFor(bot, conn.workspaceId),
+        // Normally the Thread id; changed once by a "Start over" so the live view
+        // remounts and drops the session it is holding (#447).
+        conversationKey: conversationViewKey(thread.id, conversationEpochs),
+      }
+    })
 
     function setThreadConfig(
       threadId: string,
@@ -985,36 +1056,27 @@ export function App(): JSX.Element {
     return (
       // Key by agentId so per-Workspace state can't bleed across connections.
       // A controlled outlet now (TB3 #48): the sidebar drives selection; this just
-      // renders App's chosen active Thread live or cold.
+      // renders App's chosen panes live or cold.
       <ConnectedWorkspace
         key={conn.agentId}
         connection={conn}
-        activeThread={activeThread}
-        activeBot={botIdentityFor(activeThread.id)}
-        activeBotActions={botActionsFor(botIdentityFor(activeThread.id), conn.workspaceId)}
-        // Normally the Thread id; changed once by a "Start over" so the live view
-        // remounts and drops the session it is holding (#447).
-        conversationKey={conversationViewKey(activeThread.id, conversationEpochs)}
-        isLive={isLive}
+        panes={panes}
         isActive={isActive}
         busy={busy}
-        seedSessionId={seed}
-        controls={resolveActiveControls(workspaceThreads, conn, activeThread.id, window.localStorage)}
-        onSetConfig={(axis, value, sessionId) =>
-          setThreadConfig(activeThread.id, axis, value, sessionId)
+        onSetConfig={setThreadConfig}
+        onBound={(threadId, sessionId, boundControls) =>
+          recordBoundThread(threadId, sessionId, boundControls)
         }
-        onBound={(sessionId, boundControls) =>
-          recordBoundThread(activeThread.id, sessionId, boundControls)
-        }
+        onFocusPane={(threadId) => focusPane(conn.workspaceId, threadId)}
         onAskInSideThread={openSideThread}
         renderSideThread={renderSideThread}
         getSideThreadTitle={(threadId) =>
           cold.find((thread) => thread.id === threadId)?.title ?? null
         }
         threadStatuses={statuses}
-        onContinue={() => {
-          wtDispatch({ type: 'open', workspaceId: conn.workspaceId, threadId: activeThread.id })
-          selectThreadInNavigation({ workspaceId: conn.workspaceId, threadId: activeThread.id })
+        onContinue={(threadId) => {
+          wtDispatch({ type: 'open', workspaceId: conn.workspaceId, threadId })
+          selectThreadInNavigation({ workspaceId: conn.workspaceId, threadId })
         }}
         onCloseCold={() => selectThreadInWorkspace(conn.workspaceId, conn.threadId)}
         onAuthExpired={(authMethods) => toSignInPanel(conn.workspaceId, conn.agentId, conn.workspaceDir, authMethods)}
@@ -1250,10 +1312,58 @@ export function App(): JSX.Element {
     </>
   )
 
-  // On macOS the window uses `titleBarStyle: 'hiddenInset'` (main/index.ts), so the OS
-  // draws the real traffic lights inset over the top-left of the content. Reserve room
-  // for them instead of drawing our own fake set (which duplicated them into two rows).
-  const isMac = navigator.userAgent.includes('Macintosh')
+  /**
+   * The window's LAYOUT verbs, rendered into the chrome bar's right cluster (V6).
+   * They used to be the right half of the legacy #113 header, which the bar replaces:
+   * open the Workspace in the first detected editor (#252, epic #178), toggle the side
+   * panel, reveal the terminal (ADR-0014). ONE scoping rule for the group — enabled
+   * when a Workspace is selected, disabled otherwise (never a silent no-op).
+   */
+  const chromeActions = (
+    <div className="flex items-center gap-0.5">
+      <OpenInEditorButton workspaceId={selectedWs} />
+      <IconButton
+        size="icon-sm"
+        aria-label={activePanel.isOpen ? 'Close side panel' : 'Open side panel'}
+        title={
+          selectedWs
+            ? activePanel.isOpen
+              ? 'Close side panel'
+              : 'Open side panel'
+            : 'Side panel — select a project first'
+        }
+        aria-pressed={activePanel.isOpen}
+        disabled={!selectedWs}
+        className={activePanel.isOpen ? 'bg-primary/15 text-primary' : undefined}
+        onClick={() => {
+          if (selectedWs) toggleWorkspacePanelVisibility(selectedWs)
+        }}
+      >
+        <PanelRight className="size-4" aria-hidden />
+      </IconButton>
+      {/* Reveal/hide the Workspace terminal (ADR-0014): re-activates an existing
+          terminal tab or spawns the first — the same op as the ⌘J chord. */}
+      <IconButton
+        size="icon-sm"
+        aria-label={terminalRevealed ? 'Hide terminal' : 'Show terminal'}
+        title={
+          selectedWs
+            ? terminalRevealed
+              ? 'Hide terminal (⌘J)'
+              : 'Terminal (⌘J)'
+            : 'Terminal — select a project first'
+        }
+        aria-pressed={terminalRevealed}
+        disabled={!selectedWs}
+        className={terminalRevealed ? 'bg-primary/15 text-primary' : undefined}
+        onClick={() => {
+          if (selectedWs) toggleWorkspaceTerminalSurface(selectedWs)
+        }}
+      >
+        <Terminal className="size-4" aria-hidden />
+      </IconButton>
+    </div>
+  )
 
   return (
     <div
@@ -1262,116 +1372,13 @@ export function App(): JSX.Element {
       // (theme/prism-surfaces.css); it is a no-op until a palette is armed.
       data-prism-surface="canvas"
     >
-      {/* Window chrome (#113): a draggable top bar. Back/forward walk the nav history
-          (nav-history.ts); the top-right layout controls are live. The bar stays
-          `-webkit-app-region: drag` so the window moves; every interactive control
-          opts back out with `[-webkit-app-region:no-drag]`. On macOS we pad the
-          left edge so the OS traffic lights don't collide with our controls. */}
-      <header
-        className="flex h-11 flex-none items-center gap-2 border-b border-border px-3 [-webkit-app-region:drag]"
-        style={isMac ? { paddingLeft: 78 } : undefined}
-      >
-        {/* Back / forward: walk the nav history (nav-history.ts) — every real move
-            (workspace, thread, settings, skills) is a step; disabled at the ends so
-            the state reads before the click, like the right-region controls. */}
-        <div className="flex items-center gap-0.5 [-webkit-app-region:no-drag]">
-          <IconButton
-            size="icon-sm"
-            aria-label="Back"
-            title="Back"
-            disabled={navHistory.past.length === 0}
-            onClick={() => goNavHistory('history-back')}
-          >
-            <ArrowLeft className="size-4" aria-hidden />
-          </IconButton>
-          <IconButton
-            size="icon-sm"
-            aria-label="Forward"
-            title="Forward"
-            disabled={navHistory.future.length === 0}
-            onClick={() => goNavHistory('history-forward')}
-          >
-            <ArrowRight className="size-4" aria-hidden />
-          </IconButton>
-        </div>
-        {/* Sidebar collapse toggle (#127): controls the left sidebar, so it sits in the
-            header's LEFT region. Always visible (the header never hides), usable in both
-            states; opts out of the drag region like every other header control. */}
-        <div
-          className="ml-2 flex items-center [-webkit-app-region:no-drag]"
-          onMouseEnter={sidebarPeek.hoverProps.onMouseEnter}
-          onMouseLeave={sidebarPeek.hoverProps.onMouseLeave}
-        >
-          <IconButton
-            size="icon-sm"
-            aria-label={sidebarToggleExpands(sidebarLayout) ? 'Expand sidebar' : 'Collapse sidebar'}
-            title={sidebarToggleExpands(sidebarLayout) ? 'Expand sidebar' : 'Collapse sidebar'}
-            onClick={toggleSidebar}
-          >
-            <PanelLeft className="size-4" aria-hidden />
-          </IconButton>
-        </div>
-        {/* Brand — lifted from the sidebar's top band (user call, 2026-07-03) so it
-            stays visible when the sidebar collapses. Non-interactive, so it remains
-            part of the window's drag region like the rest of the bar. */}
-        <div className="ml-2 flex items-center gap-2">
-          <Logo size={20} />
-          <span className="text-[13.5px] font-semibold tracking-tight text-foreground">
-            Better-Vibe
-          </span>
-        </div>
-        <div className="flex-1" />
-        {/* Right-region layout controls — ONE scoping rule for the group: enabled when
-            a Workspace is selected, disabled otherwise (never a silent no-op). Both
-            toggles carry aria-pressed + the kit's active tint so their current state
-            reads before the click. */}
-        <div className="flex items-center gap-0.5 [-webkit-app-region:no-drag]">
-          {/* Open the SELECTED Workspace's dir in the first detected external editor
-              (#252, epic #178). */}
-          <OpenInEditorButton workspaceId={selectedWs} />
-          <IconButton
-            size="icon-sm"
-            aria-label={activePanel.isOpen ? 'Close side panel' : 'Open side panel'}
-            title={
-              selectedWs
-                ? activePanel.isOpen
-                  ? 'Close side panel'
-                  : 'Open side panel'
-                : 'Side panel — select a project first'
-            }
-            aria-pressed={activePanel.isOpen}
-            disabled={!selectedWs}
-            className={activePanel.isOpen ? 'bg-primary/15 text-primary' : undefined}
-            onClick={() => {
-              if (selectedWs) toggleWorkspacePanelVisibility(selectedWs)
-            }}
-          >
-            <PanelRight className="size-4" aria-hidden />
-          </IconButton>
-          {/* Reveal/hide the Workspace terminal (ADR-0014): re-activates an existing
-              terminal tab or spawns the first — the same op as the ⌘J chord. */}
-          <IconButton
-            size="icon-sm"
-            aria-label={terminalRevealed ? 'Hide terminal' : 'Show terminal'}
-            title={
-              selectedWs
-                ? terminalRevealed
-                  ? 'Hide terminal (⌘J)'
-                  : 'Terminal (⌘J)'
-                : 'Terminal — select a project first'
-            }
-            aria-pressed={terminalRevealed}
-            disabled={!selectedWs}
-            className={terminalRevealed ? 'bg-primary/15 text-primary' : undefined}
-            onClick={() => {
-              if (selectedWs) toggleWorkspaceTerminalSurface(selectedWs)
-            }}
-          >
-            <Terminal className="size-4" aria-hidden />
-          </IconButton>
-        </div>
-      </header>
-
+      {/* ═══ ONE top strip (V6) ═════════════════════════════════════════════════════
+          The frameless window's chrome bar (chrome/ChromeBar.tsx) is now the app's
+          only header: V1's bar, fed the sidebar toggle, the nav-history pair and the
+          layout verbs above, having retired the legacy #113 header it used to sit
+          under. The brand wordmark went with that header — the reference Vibe Desktop
+          chrome has none either, and the sidebar's Projects identity carries it.
+          ══════════════════════════════════════════════════════════════════════════ */}
       {installBanner && (
         <InstallBanner message={installBanner} loading={loading} onRecheck={() => void runDetect()} />
       )}
@@ -1384,6 +1391,7 @@ export function App(): JSX.Element {
         nav={nav}
         workspaceFlags={wsFlags}
         rows={rows}
+        panes={panesOf(workspaceThreads, selectedWs)}
         botRows={botRows}
         protectedThreadId={protectedThreadId}
         outlet={outlet}
@@ -1407,6 +1415,14 @@ export function App(): JSX.Element {
         onOpenSettings={() => navDispatch({ type: 'open-settings' })}
         onOpenSearch={() => setSearchOpen(true)}
         onOpenSkills={() => navDispatch({ type: 'open-skills' })}
+        // The chrome bar's own verbs (V6): it took over the retired #113 header.
+        onToggleSidebar={toggleSidebar}
+        onNavBack={() => goNavHistory('history-back')}
+        onNavForward={() => goNavHistory('history-forward')}
+        canGoBack={navHistory.past.length > 0}
+        canGoForward={navHistory.future.length > 0}
+        onToggleSplit={toggleSplitPane}
+        chromeActions={chromeActions}
       />
 
       <SearchPalette

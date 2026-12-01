@@ -47,6 +47,7 @@ export function Shell({
   nav,
   workspaceFlags,
   rows,
+  panes,
   botRows,
   protectedThreadId,
   outlet,
@@ -59,6 +60,13 @@ export function Shell({
   onOpenSettings,
   onOpenSearch,
   onOpenSkills,
+  onToggleSidebar,
+  onNavBack,
+  onNavForward,
+  canGoBack,
+  canGoForward,
+  onToggleSplit,
+  chromeActions,
 }: {
   /** Whether the left sidebar is collapsed (#127) — animate its width to 0 (still mounted). */
   collapsed: boolean
@@ -81,6 +89,12 @@ export function Shell({
    * that reads these rows here must do the same.
    */
   rows: UnifiedThreadRow[]
+  /**
+   * The SELECTED Workspace's on-screen pane slots, left to right (V6, `panesOf`).
+   * Two entries = split view; the chrome bar marks both columns and presses its
+   * split toggle. Empty when no Workspace with a live session is selected.
+   */
+  panes: readonly string[]
   /** The Bots, most-recently-active first, for the bounded section above Projects (#446). */
   botRows: BotSidebarRow[]
   /** The connection's primary Thread (never deletable mid-connection), or null. */
@@ -105,6 +119,20 @@ export function Shell({
   onOpenSearch: () => void
   /** Open the Skills browser (#259) — from the primary nav's Skills row. */
   onOpenSkills: () => void
+  /**
+   * The window's own verbs, wired into the chrome bar (V6): the sidebar collapse
+   * toggle and the Thread-history back/forward pair. They live in App, which is why
+   * the bar renders them disabled until this mount hands them over.
+   */
+  onToggleSidebar: () => void
+  onNavBack: () => void
+  onNavForward: () => void
+  canGoBack: boolean
+  canGoForward: boolean
+  /** Split / merge the conversation columns (V6) — App decides what the second is. */
+  onToggleSplit: () => void
+  /** App-owned right-cluster controls (open-in-editor, side panel, terminal). */
+  chromeActions: ReactNode
 }): JSX.Element {
   // The sidebar's EXPANDED width (#drag-to-resize): renderer-only UI state, seeded from
   // localStorage (clamped) and persisted on drag-release. `dragging` disables the
@@ -163,23 +191,30 @@ export function Shell({
           state, the unified rows and the per-Workspace live flags — so this mount adds
           no state and no IPC of its own.
 
-          Two handlers stay unwired here because they live in App, which this ticket does
-          not own: `onToggleSidebar` (App's `toggleSidebar`) and the nav-history
-          back/forward pair (`goNavHistory`). Passed them, the bar's controls light up;
-          unwired they render disabled instead of pretending to work. Until the legacy
-          #113 header in App.tsx retires (V6/V7), its controls remain the live ones.
+          V6 finished the wiring: the bar is now the ONLY top strip — App retires its
+          legacy #113 header and hands the sidebar toggle, the nav-history pair and its
+          layout controls (via `chromeActions`) down through this mount.
           ═══════════════════════════════════════════════════════════════════════════ */}
       <ChromeBar
         workspaces={workspaces}
         nav={nav}
         workspaceFlags={workspaceFlags}
         rows={rows}
+        panes={panes}
         collapsed={collapsed}
         onSelectThread={actions.selectThread}
         onNewThread={onNewThread}
+        onToggleSplit={onToggleSplit}
         onOpenSearch={onOpenSearch}
         onOpenSkills={onOpenSkills}
         onOpenSettings={onOpenSettings}
+        onToggleSidebar={onToggleSidebar}
+        onNavBack={onNavBack}
+        onNavForward={onNavForward}
+        canGoBack={canGoBack}
+        canGoForward={canGoForward}
+        rightActions={chromeActions}
+        sidebarHoverProps={peekHoverProps}
       />
 
       <div className={cn('flex min-h-0 flex-1', dragging && 'select-none')}>
