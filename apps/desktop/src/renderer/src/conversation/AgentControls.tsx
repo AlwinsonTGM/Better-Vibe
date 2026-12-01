@@ -8,7 +8,7 @@ import type {
 } from '../../../shared/ipc'
 import { Menu, MenuContent, MenuItem, MenuTrigger } from '../ui/menu'
 import { cn } from '../lib/utils'
-import { ModelSelector } from '../model-picker/ModelSelector'
+import { ModelDropdown } from '../model-picker/ModelDropdown'
 import { modesWithoutBotProfiles } from './ordinary-modes'
 
 /**
@@ -65,16 +65,20 @@ export function AgentControls({
         />
       )}
       {models && (
-        // The Model axis renders the periodic grid picker (T3) instead of a plain
-        // menu: same seam — `onSetConfig('model', …)` → `session/set_config_option`
-        // with `configId: "model"` — so switching stays one code path.
-        <ModelSelector
+        // The Model axis is the faceted dropdown (V2) instead of a plain menu: same
+        // seam — `onSetConfig('model', …)` → `session/set_config_option` with
+        // `configId: "model"` — so switching stays one code path.
+        <ModelDropdown
           models={models}
           sessionWindow={sessionWindow}
           disabled={disabled}
           onSelect={(value) => onSetConfig('model', value)}
         />
       )}
+      {/* V5's thinking-effort control mounts HERE, as the chip next to the model chip
+          (`session/set_config_option` with `configId: "thinking"`; per-model levels are
+          `findEntry(catalog, modelId).reasoning`). V2 deliberately leaves the slot empty:
+          the plain "Reasoning effort" chip below stands in until V5 replaces it. */}
       {reasoningEffort && (
         <AgentControl
           label="Reasoning effort"

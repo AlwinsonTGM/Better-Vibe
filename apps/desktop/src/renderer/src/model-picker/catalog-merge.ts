@@ -1,55 +1,78 @@
 import type { ModelCatalogEntry, ThreadModels } from '../../../shared/ipc'
-import { familyOf } from './families'
-import type { PickerModel } from './placement'
 
 /**
- * Join the two model sources (T3), keeping each one's job straight:
+ * Join the two model sources (T3/V2), keeping each one's job straight:
  *
  * - The SESSION (`configOptions[id="model"]`) decides which models exist and what
  *   they are called — it is the only list `session/set_config_option` will accept.
  * - The on-disk CATALOGUE (`$VIBE_HOME`, via `modelCatalog:list`) only enriches:
- *   context window for the tile caption, matched by id or by one of its aliases
- *   (a session's option `value` is the `config.toml` ALIAS, not always the catalogue
- *   id — `deepseek-flash` vs `deepseek-v4-1-flash-1017`).
+ *   context window for the row caption and publisher for the provider family,
+ *   matched by id or by one of its aliases (a session's option `value` is the
+ *   `config.toml` ALIAS, not always the catalogue id — `deepseek-flash` vs
+ *   `deepseek-v4-1-flash-1017`).
  *
- * A session model with no catalogue match still becomes a tile: it simply has no
+ * A session model with no catalogue match still becomes a row: it simply has no
  * context caption. Nothing here throws on a stale or partial catalogue.
  *
- * ## Which window a caption shows (the #6 ruling)
+ * ## Which window a row shows (the #8 label ruling)
  *
  * Two numbers describe a model's context and they disagree: the provider's
  * `max_context_length` (1,048,576 for `zai-glm-5-3`) and the window the SESSION is
  * actually counting against (`usage_update.size`, 400,000 for the same model — Vibe's
- * auto-compact threshold). The app tells one story by preferring the session's number:
+ * auto-compact threshold). The app tells one story:
  *
- * - `usage_update.size` is one number for the whole session (verified against
- *   vibe-acp 3.1.5: it does not change with the model), so a tile caps its own
- *   provider maximum at it — `min(modelMax, sessionWindow)`. A 262K model still reads
- *   262K; a 1M model in a 400K session reads 400K, which is the wall the session hits.
- * - With no session report yet (a draft, or before the first `usage_update`), the tile
- *   shows the provider maximum and says so (`windowSource: 'model-max'`), and the vial
- *   shows the same number marked as the model limit.
+ * - Once the session reports a window, that number is what a row shows — one number
+ *   for the whole session, the same one the vial gauges against. A model whose own
+ *   maximum is SMALLER keeps its own maximum (a 262K model cannot hold 400K), and
+ *   says so (`windowSource: 'model-max'`).
+ * - With no session report yet (a draft, or before the first `usage_update`), the row
+ *   shows the model's configured maximum — `config.toml`'s `max_context_length` where
+ *   it states one, else the cached catalogue's.
  *
  * Duplicates: the session can advertise the same model twice (catalogue id
  * `deepseek-v4-1-flash-1017` and `config.toml` alias `deepseek-flash` are both
  * selectable values). Both stay pickable — they are separate wire values — but the
- * alias tile is annotated (`aliasOf`) so the grid never looks like it lost or doubled a
+ * alias row is annotated (`aliasOf`) so the list never looks like it lost or doubled a
  * model by accident.
  */
+
+/** A model as the dropdown sees it: the wire id plus what a row can caption it with. */
+export interface PickerModel {
+  /** What `session/set_config_option {configId:'model'}` carries — the option `value`. */
+  id: string
+  name: string
+  /** The catalogue's own `max_context_length`, before the session window caps it. */
+  modelMaxWindow: number | null
+  /**
+   * The window a row captions: the session's effective window when it has reported
+   * one, else the model's configured maximum. See the header for the ruling.
+   */
+  contextWindow: number | null
+  /** Where `contextWindow` came from, so the caption can say "max". */
+  windowSource: 'session' | 'model-max' | null
+  /** Provider family caption (`Mistral`, `Z.ai`, …); null when nothing says. */
+  provider: string | null
+  /**
+   * The catalogue id, when this option is a secondary name for a model the session also
+   * advertises under its canonical id (the `deepseek-flash` / `deepseek-v4-1-flash-1017` pair).
+   */
+  aliasOf: string | null
+  /** Whether this is the session's current model. */
+  current: boolean
+}
+
 export function buildPickerModels(
   models: ThreadModels,
   catalog: ModelCatalogEntry[],
   sessionWindow: number | null = null,
 ): PickerModel[] {
+  const reported = sessionWindow !== null && sessionWindow > 0 ? sessionWindow : null
   return models.availableModels.map((model) => {
     const entry = findEntry(catalog, model.modelId)
     const modelMaxWindow = entry?.contextWindow ?? null
+    const cappedByModel = modelMaxWindow !== null && reported !== null && modelMaxWindow < reported
     const effectiveWindow =
-      sessionWindow !== null && sessionWindow > 0
-        ? modelMaxWindow === null
-          ? sessionWindow
-          : Math.min(modelMaxWindow, sessionWindow)
-        : modelMaxWindow
+      reported === null ? modelMaxWindow : cappedByModel ? modelMaxWindow : reported
     const canonical = entry?.modelId ?? null
     return {
       id: model.modelId,
@@ -57,14 +80,34 @@ export function buildPickerModels(
       modelMaxWindow,
       contextWindow: effectiveWindow,
       windowSource:
-        effectiveWindow === null ? null : sessionWindow !== null && sessionWindow > 0 ? 'session' : 'model-max',
+        effectiveWindow === null ? null : reported !== null && !cappedByModel ? 'session' : 'model-max',
+      provider: providerLabel(entry?.publisher ?? null, model.modelId),
       // The session advertised this model under a secondary name: same model, other
       // wire value. Null when the option value IS the catalogue id.
       aliasOf: canonical !== null && canonical !== model.modelId ? canonical : null,
-      family: familyOf(model.modelId, model.name),
       current: model.modelId === models.currentModelId,
     }
   })
+}
+
+/**
+ * Display order for the dropdown: peers of one provider stack together, providers
+ * alphabetically, and models nothing can place last (they are still pickable). The
+ * session's own order is the tiebreaker inside a pair, which keeps it stable.
+ */
+export function orderModels(models: PickerModel[]): PickerModel[] {
+  return models
+    .map((model, index) => ({ model, index }))
+    .sort((a, b) => {
+      if (a.model.provider !== b.model.provider) {
+        if (a.model.provider === null) return 1
+        if (b.model.provider === null) return -1
+        return a.model.provider.localeCompare(b.model.provider, 'en')
+      }
+      const byName = a.model.name.localeCompare(b.model.name, 'en')
+      return byName !== 0 ? byName : a.index - b.index
+    })
+    .map(({ model }) => model)
 }
 
 /** The catalogue entry answering to `id`, by id or alias. */
@@ -88,12 +131,54 @@ export function contextWindowFor(
   return findEntry(catalog, modelId)?.contextWindow ?? null
 }
 
+/** Publisher keys the catalogue uses → the caption a row shows. */
+const PUBLISHER_LABELS: Record<string, string> = {
+  mistral: 'Mistral',
+  zai: 'Z.ai',
+  deepseek: 'DeepSeek',
+  openai: 'OpenAI',
+  anthropic: 'Anthropic',
+  alibaba: 'Alibaba',
+  qwen: 'Alibaba',
+  meta: 'Meta',
+  google: 'Google',
+}
+
 /**
- * A context window as a tile caption: `1M`, `400K`, `262K`. Decimal (10^6 / 10^3), not
+ * Id prefixes → provider family, for the models the catalogue does not know (a
+ * `config.toml`-only or local entry, whose `[[models]]` block the catalogue merge
+ * cannot enrich with a publisher). Ordered: the first match wins.
+ */
+const ID_PROVIDERS: [RegExp, string][] = [
+  [/^(zai|glm)/, 'Z.ai'],
+  [/^(deepseek|deepseek-ai)/, 'DeepSeek'],
+  [/^(mistral|devstral|pixtral|codestral|magistral)/, 'Mistral'],
+  [/^(gpt|chatgpt|openai|o[1-9])/, 'OpenAI'],
+  [/^claude/, 'Anthropic'],
+  [/^qwen/, 'Alibaba'],
+  [/^llama/, 'Meta'],
+  [/^gemini/, 'Google'],
+]
+
+/**
+ * The provider family caption: the catalogue's `publisher`, prettified; failing that
+ * (the catalogue is missing, or the model is one only `config.toml` knows) the family
+ * the model id names. Null when neither says anything — a row without a caption still
+ * picks, and inventing a provider would be worse than showing none.
+ */
+export function providerLabel(publisher: string | null, modelId: string): string | null {
+  const key = publisher?.trim().toLowerCase()
+  if (key) return PUBLISHER_LABELS[key] ?? key.charAt(0).toUpperCase() + key.slice(1)
+  const id = modelId.toLowerCase()
+  return ID_PROVIDERS.find(([pattern]) => pattern.test(id))?.[1] ?? null
+}
+
+/**
+ * A context window as a row caption: `1M`, `400K`, `262K`. Decimal (10^6 / 10^3), not
  * binary: token budgets are decimal numbers in both sources — `auto_compact_threshold`
  * 400_000 and `max_context_length` 1_000_000 — so a binary division would render the
  * same nominal "1M" as 977K next to 1M and invent a difference that is not there.
- * Null when nothing is known: a tile with no caption still picks.
+ * Null when nothing is known: a row with no caption still picks.
  */
 export function formatContextWindow(tokens: number | null): string | null {
   if (tokens === null || !Number.isFinite(tokens) || tokens <= 0) return null
@@ -108,8 +193,8 @@ export function formatContextWindow(tokens: number | null): string | null {
 }
 
 /**
- * The caption plus its provenance, for the tile's tooltip and the well's detail line:
- * `400K · session window` vs `1M · model max`.
+ * The caption plus its provenance, for a row's second line and its tooltip:
+ * `400K · session window` vs `1M max`.
  */
 export function describeContextWindow(
   tokens: number | null,

@@ -6,6 +6,9 @@ import {
   describeContextWindow,
   findEntry,
   formatContextWindow,
+  orderModels,
+  providerLabel,
+  type PickerModel,
 } from './catalog-merge'
 
 /** The session's advertised option list, as `extractThreadControls` produces it. */
@@ -98,8 +101,8 @@ describe('buildPickerModels', () => {
     expect(models.every((m) => m.windowSource === null)).toBe(true)
   })
 
-  // The #6 ruling: the session's effective window is the number the app tells.
-  it('caps every caption at the session window once the session reports one', () => {
+  // The #8 label ruling: the session's effective window is the number the app tells.
+  it('shows the session window once the session reports one', () => {
     const models = buildPickerModels(SESSION, CATALOG, 400_000)
     expect(models[0].contextWindow).toBe(400_000)
     expect(models[0].modelMaxWindow).toBe(1_048_576)
@@ -108,7 +111,7 @@ describe('buildPickerModels', () => {
     expect(models[3].contextWindow).toBe(400_000)
   })
 
-  it('never inflates a smaller model past its own maximum', () => {
+  it('never inflates a smaller model past its own maximum — and says the number is its max', () => {
     const small: ModelCatalogEntry[] = [
       { ...CATALOG[0], modelId: 'small-model', aliases: [], contextWindow: 262_144 },
     ]
@@ -116,7 +119,9 @@ describe('buildPickerModels', () => {
       currentModelId: 'small-model',
       availableModels: [{ modelId: 'small-model', name: 'Small' }],
     }
-    expect(buildPickerModels(session, small, 400_000)[0].contextWindow).toBe(262_144)
+    const [model] = buildPickerModels(session, small, 400_000)
+    expect(model.contextWindow).toBe(262_144)
+    expect(model.windowSource).toBe('model-max')
   })
 
   it('ignores a non-positive session window (a garbled reading)', () => {
@@ -164,5 +169,72 @@ describe('describeContextWindow', () => {
     expect(describeContextWindow(1_048_576, 'model-max')).toBe('1M max')
     expect(describeContextWindow(400_000, 'session')).toBe('400K')
     expect(describeContextWindow(null, null)).toBeNull()
+  })
+})
+
+describe('providerLabel', () => {
+  it('prettifies the publisher the catalogue reports', () => {
+    expect(providerLabel('mistral', 'irrelevant')).toBe('Mistral')
+    expect(providerLabel('zai', 'irrelevant')).toBe('Z.ai')
+    expect(providerLabel('deepseek', 'irrelevant')).toBe('DeepSeek')
+    expect(providerLabel('Mistral', 'irrelevant')).toBe('Mistral')
+  })
+
+  it('falls back to the family the model id names (a config.toml-only model)', () => {
+    expect(providerLabel(null, 'deepseek-flash')).toBe('DeepSeek')
+    expect(providerLabel(null, 'zai-glm-5-3')).toBe('Z.ai')
+    expect(providerLabel(null, 'glm-5-3-flash')).toBe('Z.ai')
+    expect(providerLabel(null, 'devstral-small')).toBe('Mistral')
+    expect(providerLabel(null, 'codestral-2508')).toBe('Mistral')
+  })
+
+  it('says nothing rather than guessing', () => {
+    expect(providerLabel(null, 'local')).toBeNull()
+    expect(providerLabel(null, 'my-private-ft')).toBeNull()
+  })
+
+  it('title-cases a publisher key it has never seen', () => {
+    expect(providerLabel('cohere', 'irrelevant')).toBe('Cohere')
+  })
+})
+
+describe('orderModels', () => {
+  const row = (over: Partial<PickerModel> & Pick<PickerModel, 'id' | 'name'>): PickerModel => ({
+    modelMaxWindow: null,
+    contextWindow: null,
+    windowSource: null,
+    provider: null,
+    aliasOf: null,
+    current: false,
+    ...over,
+  })
+
+  it('stacks a provider’s models together, providers alphabetically, unknown last', () => {
+    const ordered = orderModels([
+      row({ id: 'local', name: 'Local Gemma' }),
+      row({ id: 'zai-glm-5-3', name: 'GLM 5.3 (Mistral Hosted)', provider: 'Z.ai' }),
+      row({ id: 'mistral-large-4-0', name: 'Mistral Large 4', provider: 'Mistral' }),
+      row({ id: 'zai-glm-5-3-flash', name: 'GLM 5.3 Flash (Mistral Hosted)', provider: 'Z.ai' }),
+    ])
+    expect(ordered.map((m) => m.id)).toEqual([
+      'mistral-large-4-0',
+      'zai-glm-5-3',
+      'zai-glm-5-3-flash',
+      'local',
+    ])
+  })
+
+  it('is stable for identical names (the session’s order survives)', () => {
+    const ordered = orderModels([
+      row({ id: 'a', name: 'Same', provider: 'Mistral' }),
+      row({ id: 'b', name: 'Same', provider: 'Mistral' }),
+    ])
+    expect(ordered.map((m) => m.id)).toEqual(['a', 'b'])
+  })
+
+  it('does not mutate the list it is given', () => {
+    const input = [row({ id: 'b', name: 'B', provider: 'Mistral' }), row({ id: 'a', name: 'A', provider: 'Mistral' })]
+    orderModels(input)
+    expect(input.map((m) => m.id)).toEqual(['b', 'a'])
   })
 })
