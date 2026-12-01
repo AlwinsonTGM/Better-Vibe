@@ -10,6 +10,7 @@ import {
   formatVialPercent,
   formatVialTokens,
   resolveContextWindow,
+  vialAccentTone,
   vialAgitation,
   vialFill,
   vialLabel,
@@ -213,5 +214,23 @@ describe('vialLabel (B1 label redesign)', () => {
     expect(label.windowSource).toBe('configured-limit')
     expect(VIAL_CONFIGURED_LIMIT_HINT).toContain('configured limit')
     expect(VIAL_CONFIGURED_LIMIT_HINT).not.toContain('model limit')
+  })
+})
+
+/**
+ * The liquid's accent per palette family (#16 item 4). The bug this pins: a hardcoded
+ * `'cobalt'` put a saturated blue slug in the titanium quadrants, whose own accent is a
+ * desaturated steel indigo.
+ */
+describe('vialAccentTone', () => {
+  it('resolves each family onto the donor tone closest to its accent', () => {
+    expect(vialAccentTone('obsidian')).toBe('cobalt')
+    expect(vialAccentTone('titanium')).toBe('mono')
+    expect(vialAccentTone('warm')).toBe('amber')
+  })
+
+  it('falls back to the default family for an unknown id rather than leaving the tube untinted', () => {
+    expect(vialAccentTone('')).toBe('cobalt')
+    expect(vialAccentTone('nonsense')).toBe('cobalt')
   })
 })

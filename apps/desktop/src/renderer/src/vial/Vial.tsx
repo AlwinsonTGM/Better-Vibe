@@ -1,14 +1,16 @@
 import { useEffect, useMemo, useRef, useState, type JSX } from 'react'
 import { useEffectiveMotionTier } from '../motion'
+import { usePalette } from '../theme/prism-theme'
 import { useResolvedTheme } from '../shell/resolved-theme-store'
 import type { ContextUsage } from '../conversation/reducer'
 import { mountPhysicalWaterVial } from './vial-core.js'
-import type { WaterVialHandle, VialHostState } from './vial-core.js'
+import type { VialAccentTone, WaterVialHandle, VialHostState } from './vial-core.js'
 import { VIAL_UNAVAILABLE_CAPTION, VIAL_UNAVAILABLE_HINT, VialUnavailable } from './vial-frame'
 import { mountVialSurface, readSurfaceEvidence, type VialFailureReason, type VialSurface } from './vial-surface'
 import {
   VIAL_CONFIGURED_LIMIT_HINT,
   deriveVialReading,
+  vialAccentTone,
   vialAgitation,
   vialLabel,
   vialSummary,
@@ -74,6 +76,11 @@ export function Vial({
   // has to be honoured here like everywhere else. One owner for the veto.
   const reduceMotion = useEffectiveMotionTier() === 'off'
   const dark = useResolvedTheme() === 'dark'
+  // The liquid's accent follows the palette FAMILY (#16 item 4) — a hardcoded cobalt tube
+  // sat inside titanium's steel-indigo quadrant as a saturated slug. `vial-state.ts` owns
+  // the family → donor-tone mapping; this component only has to keep it live.
+  const palette = usePalette()
+  const tone = vialAccentTone(palette)
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const vialRef = useRef<WaterVialHandle | null>(null)
   const startLoopRef = useRef<(() => void) | null>(null)
@@ -88,9 +95,13 @@ export function Vial({
 
   // The core reads this from inside its own frame, so it must be the latest committed
   // render's values (assigned after commit, never during render).
-  const liveRef = useRef<{ reading: VialReading; dark: boolean }>({ reading, dark })
+  const liveRef = useRef<{ reading: VialReading; dark: boolean; tone: VialAccentTone }>({
+    reading,
+    dark,
+    tone,
+  })
   useEffect(() => {
-    liveRef.current = { reading, dark }
+    liveRef.current = { reading, dark, tone }
   })
 
   useEffect(() => {
@@ -103,10 +114,10 @@ export function Vial({
           reduceMotion,
           showScaleLabels: width >= VIAL_LABEL_MIN_WIDTH,
           getState: (): VialHostState => {
-            const { reading: current, dark: isDark } = liveRef.current
+            const { reading: current, dark: isDark, tone: accentTone } = liveRef.current
             return {
               isDark,
-              accentTone: 'cobalt',
+              accentTone,
               camp: 'gemini',
               critical: current.fill >= 0.9,
               fill: current.fill,
@@ -166,6 +177,13 @@ export function Vial({
     vialRef.current?.setTheme(dark)
     startLoopRef.current?.()
   }, [dark])
+
+  // A palette switch retints the liquid (#16 item 4). The core reads the tone per frame, but
+  // a SETTLED surface has stopped its loop, so the tone change has to wake it or the tube
+  // keeps the previous family's tint until something else disturbs it.
+  useEffect(() => {
+    startLoopRef.current?.()
+  }, [tone])
 
   // Activity -> splash. The comparison runs against the PREVIOUS committed reading, so the
   // impulse is a function of the transition, not of a re-render.

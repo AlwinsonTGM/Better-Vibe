@@ -31,6 +31,7 @@
  */
 
 import type { ContextUsage } from '../conversation/reducer'
+import type { VialAccentTone } from './vial-core.js'
 
 /** What the vial renders: the gauge inputs plus the two flags the label needs. */
 export interface VialReading {
@@ -216,4 +217,26 @@ export function vialSummary(reading: VialReading): string {
   }
   const used = formatVialTokens(reading.tokens)
   return `Context vial: ${used} of ${window} tokens used, ${formatVialPercent(reading.fill)}${source}${streaming}`
+}
+
+/**
+ * The liquid's accent, per palette family (#16 item 4).
+ *
+ * The host hardcoded `'cobalt'` for every quadrant, so the titanium tube read as a saturated
+ * cobalt slug inside a family whose own accent is a desaturated steel indigo — the liquid
+ * popped out of the palette it was sitting in. The core only knows four tones
+ * (`VialAccentTone`), so each family resolves to the nearest one:
+ *
+ * - `obsidian` — zero-cast black glass carrying slate-cobalt light. `cobalt`, the flagship.
+ * - `titanium` — indigo-black METAL. `mono`, the steel end, which is where the family's own
+ *   desaturated accent lives; the saturated tint is exactly what read as wrong.
+ * - `warm` — clay and alabaster. `amber`, the donor's warm liquid.
+ *
+ * Anything unrecognised (a hand-edited localStorage value, a family added later and not yet
+ * mapped here) falls back to the default family's tone rather than leaving the tube untinted.
+ */
+export function vialAccentTone(palette: string): VialAccentTone {
+  if (palette === 'titanium') return 'mono'
+  if (palette === 'warm') return 'amber'
+  return 'cobalt'
 }
