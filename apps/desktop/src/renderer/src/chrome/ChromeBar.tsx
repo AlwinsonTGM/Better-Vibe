@@ -250,6 +250,14 @@ function AppMenu({
  * The open-Thread tabs. The ACTIVE tab is the one `.bv-glass` surface on the bar — the
  * Prism glass primitive, so it picks up the palette's tint, 1px alpha border, inner
  * specular highlight and elevation without the bar owning any of that recipe.
+ *
+ * Semantics: real buttons with `aria-current="page"`, NOT the ARIA tab widget. A
+ * `role="tablist"` promises roving tabindex, arrow-key movement and a `tabpanel` that
+ * the tabs control — and what these switch is the app's routed conversation outlet,
+ * not a panel inside the bar. Plain buttons keep every tab in the natural tab order
+ * and still announce as current, which is what the strip actually is: a set of open
+ * Threads, one of them current. V6 upgrades this to a real tab widget when
+ * side-by-side panes exist and the outlet really becomes a panel.
  */
 function TabStrip({
   tabs,
@@ -266,7 +274,7 @@ function TabStrip({
   return (
     <div
       data-no-drag
-      role="tablist"
+      role="group"
       aria-label="Open threads"
       className="flex min-w-0 items-center gap-1 [-webkit-app-region:no-drag]"
     >
@@ -274,8 +282,7 @@ function TabStrip({
         <button
           key={tab.threadId}
           type="button"
-          role="tab"
-          aria-selected={tab.active}
+          aria-current={tab.active ? 'page' : undefined}
           title={tab.title}
           onClick={() => workspaceId && onSelectThread(workspaceId, tab.threadId)}
           className={cn(
@@ -375,7 +382,7 @@ function BranchChip({
       )}
     >
       <GitBranch className="size-3 shrink-0" aria-hidden />
-      <span className="truncate font-[var(--bv-v2-font-mono)]" data-chrome-branch>
+      <span className="truncate font-[family-name:var(--bv-v2-font-mono)]" data-chrome-branch>
         {branch}
       </span>
       {upstream && (

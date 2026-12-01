@@ -77,6 +77,15 @@ async function selectAgentText(message: Locator, text: string): Promise<void> {
   }, text)
 }
 
+/**
+ * The left sidebar — the ONLY place a durable Thread ROW lives. Needed because the
+ * chrome bar's tab strip (v2, V1) renders the same open Threads under the same titles,
+ * so a bare button-by-name query would match both surfaces.
+ */
+function sidebarOf(page: Page) {
+  return page.locator('aside').first()
+}
+
 async function establishPrimary(page: Page): Promise<Locator> {
   await page.getByText('seeded-project').hover()
   await page.getByLabel('New thread in seeded-project').click()
@@ -220,7 +229,7 @@ test('Side Thread work survives tab, panel, and Surface lifecycle changes', asyn
         )
       })
       .toBe(true)
-    await expect(page.getByRole('button', { name: /Fake fake-session-2/ })).toBeVisible()
+    await expect(sidebarOf(page).getByRole('button', { name: /Fake fake-session-2/ })).toBeVisible()
 
     // Bulk close has the same presentation-only contract. A fresh Side Thread plus
     // the still-open Files Surface are removed together while its turn keeps running.
@@ -259,7 +268,7 @@ test('Side Thread work survives tab, panel, and Surface lifecycle changes', asyn
         )
       })
       .toBe(true)
-    await expect(page.getByRole('button', { name: /Fake fake-session-3/ })).toBeVisible()
+    await expect(sidebarOf(page).getByRole('button', { name: /Fake fake-session-3/ })).toBeVisible()
 
     const entries = await readFakeLog(logPath)
     expect(entries.filter((entry) => entry.method === 'session/cancel')).toEqual([])
@@ -291,7 +300,7 @@ test('Permission attention follows an inactive Side Thread and clears when answe
     await expect(sidePanel.getByText(/Permission request/)).toBeVisible()
     const attentionTab = sidePanel.getByRole('tab', { name: /Needs attention/ })
     await expect(attentionTab).toBeVisible()
-    const sideRow = page.getByRole('button', { name: /Fake fake-session-2/ })
+    const sideRow = sidebarOf(page).getByRole('button', { name: /Fake fake-session-2/ })
     await expect(sideRow.getByTitle('Awaiting your response')).toBeVisible()
 
     // The Permission row unmounts on another Surface, while authoritative attention
