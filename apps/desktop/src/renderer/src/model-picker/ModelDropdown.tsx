@@ -111,8 +111,10 @@ export function ModelDropdown({
       <BasePopover.Trigger
         disabled={disabled}
         aria-label="Model"
-        // The current model, so an icon-only chip (below 600px of composer width —
-        // the split-view column) still NAMES what the session is running.
+        // The current model, so the chip always NAMES what the session is running: unlike
+        // Mode and Effort (whose labels still drop out below 600px of composer width — the
+        // split-view column, V6), this label stays and truncates instead (#16 item 3: the
+        // model is the one value a user cannot infer from a glyph).
         title={currentLabel ? `Model: ${currentLabel}` : 'Model'}
         data-prism-model-chip
         className={cn(
@@ -123,7 +125,7 @@ export function ModelDropdown({
         )}
       >
         <Cpu className="size-4 text-muted-foreground" aria-hidden />
-        <span className="min-w-0 truncate font-medium @max-[600px]:hidden">
+        <span className="min-w-0 truncate font-medium">
           {currentLabel ?? models.currentModelId}
         </span>
         <ChevronDown className="size-3.5 text-muted-foreground" aria-hidden />
@@ -140,9 +142,11 @@ export function ModelDropdown({
           <BasePopover.Popup
             aria-label="Pick a model"
             data-prism-dropdown
-            // Smoked glass from the theme's own primitive (`theme/prism-surfaces.css`):
+            // Smoked glass from the theme's own primitives (`theme/prism-surfaces.css`):
             // the panel floats over the composer, so it has to read as the same material
-            // as the raised surfaces around it rather than as a flat menu.
+            // as the raised surfaces around it rather than as a flat menu. `--raised`
+            // supplies the smoked tint + the 172° sheen; the `.bv-rim` below is the
+            // 1px key-light seam on the lit edge.
             //
             // The open/close is V3's spring, applied through the motion layer's panel
             // primitive (`motion/motion-tokens.css`) rather than a `transition-*`

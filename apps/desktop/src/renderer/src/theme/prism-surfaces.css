@@ -126,9 +126,15 @@
     border-color var(--bv-dur-2, 180ms) var(--bv-ease-standard, ease);
 }
 
-/* A panel that floats above the canvas (menus, sheets): deeper, wider shadow. */
+/* A panel that floats above the canvas (menus, sheets): same smoked-glass TINT as the
+   base primitive, with the floating elevation's deeper, wider shadow.
+   `--bv-popover-bg` is 91–96% opaque and the M3 `--bv-cs-popover-bg` is a solid tone, so
+   filling from either left the backdrop blur nothing to work on and a 360px panel read
+   as a flat solid rectangle instead of glass (#16 item 1). The tint stays translucent
+   here, and the 172° key-light wash rides on top of it as a second background layer. */
 .bv-glass--raised {
-  background: var(--bv-cs-popover-bg, var(--bv-popover-bg));
+  background: var(--bv-glass-bg);
+  background-image: var(--bv-cs-sheen);
   box-shadow: var(--bv-elevation-2);
 }
 

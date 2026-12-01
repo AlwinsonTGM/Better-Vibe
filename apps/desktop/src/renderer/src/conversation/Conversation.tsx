@@ -669,7 +669,10 @@ export function Conversation({
 
         <MessageScroller pinInitial={!hadJumpPending}>
           {state.items.length === 0 && (
-            <p className="hint">Send a prompt to start the conversation.</p>
+            // Centered, not left-hanging: the placeholder shares the composer's measure
+            // (`.conv-measure`, below), so centering it lands it on the composer's own
+            // horizontal axis instead of floating to the left of it (#16 item 5).
+            <p className="hint text-center">Send a prompt to start the conversation.</p>
           )}
           {/* Rows subscribe to the two timeline contexts (#386); each memoized Item
               gets only its item + index, so a streamed chunk re-renders exactly the
