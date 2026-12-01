@@ -1,76 +1,76 @@
-/**
- * Pixel-mascot ART — the procedural pixel grammar and species frames of Obsidian
- * Prism's `dual-mascot-rig.js`, lifted verbatim (V4, prism-v2).
- *
- * These are NOT sprite atlases: the donor draws every pet as a composition of 16×10
- * cell frames through `drawPixelLayers` (below), so the art lives as data and the rig
- * lives in `rig.ts`. Provenance: `_research/obsidian-prism/dual-mascot-rig.js`
- * (read-only donor; GPL-3.0-only, adapted — see NOTICE.md in this folder).
- *
- * The grammar, from the donor header and unchanged here:
- * - `PX = 3` CSS px per cell, discrete `TICK_MS = 100` ms beats.
- * - Zero black outline, zero eye-specular noise, pure square geometry.
- * - Shade char `'s'` (the darker pass of the body colour); 1×2 vertical pupil `'o'`.
- * - Species base phases come from the donor's `SPECIES_DEF`, so a pet's idle starts at
- *   its own point in the cycle instead of in lockstep with every other species.
- *
- * Frame shape: `{ ox, oy, rows }` — `rows` is the cell glyph grid, `ox`/`oy` its cell
- * offset inside the 16×10 body grid. `. ` and ` ` are transparent; every other glyph
- * indexes the species palette in `PALETTES`.
- */
-
-/** CSS px per pixel cell (donor `PX`). */
-export const PX = 3
-/** Discrete animation beat, in milliseconds (donor `TICK`). */
-export const TICK_MS = 100
-/** Design box the donor's geometry is authored against, in CSS px. */
-export const CANVAS_W = 96
-export const CANVAS_H = 84
-/** Where the 16×10 body grid starts inside that box, in CELLS (donor `OX`/`OY`). */
-export const GRID_OX = 8
-export const GRID_OY = 17
-
-/** One layer: a glyph grid placed at a cell offset. */
-export interface PixelFrame {
-  ox: number
-  oy: number
-  rows: readonly string[]
-}
-
-/** A named set of layers — a body part's frames, or the shared symbol/prop table. */
-export type FrameDict = Readonly<Record<string, PixelFrame>>
-
-/** Every part group a species can address. Absent groups (`ears`/`legs` on the whale) are undefined. */
-export interface SpeciesParts {
-  shadow: FrameDict
-  body: FrameDict
-  eyes: FrameDict
-  mouth?: FrameDict
-  legs?: FrameDict
-  ears?: FrameDict
-  paws?: FrameDict
-  tail?: FrameDict
-  clawL?: FrameDict
-  clawR?: FrameDict
-}
-
-/** Cell glyph -> CSS colour. `'#'` is the body, `'s'` its shade, `'o'` the pupil. */
-export type PixelPalette = Readonly<Record<string, string>>
-
-/** The four donor species. `whale` is this app's default (V4). */
-export type SpeciesId = 'whale' | 'cat' | 'dragon' | 'clawd'
-
-export const SPECIES_ORDER: readonly SpeciesId[] = ['whale', 'cat', 'dragon', 'clawd']
-
-/** Per-species idle phase offset + the label the settings control shows. */
-export const SPECIES_DEF: Readonly<Record<SpeciesId, { label: string; basePhase: number }>> = {
-  whale: { label: 'DeepSeek Whale', basePhase: 31 },
-  cat: { label: 'Gemini Cat', basePhase: 14 },
-  dragon: { label: 'GPT Dragon', basePhase: 23 },
-  clawd: { label: 'Claude Clawd', basePhase: 0 },
-}
-
-/** The species' part dictionaries, exactly as the donor composes them. */
+/**
+ * Pixel-mascot ART — the procedural pixel grammar and species frames of Obsidian
+ * Prism's `dual-mascot-rig.js`, lifted verbatim (V4, prism-v2).
+ *
+ * These are NOT sprite atlases: the donor draws every pet as a composition of 16×10
+ * cell frames through `drawPixelLayers` (below), so the art lives as data and the rig
+ * lives in `rig.ts`. Provenance: `_research/obsidian-prism/dual-mascot-rig.js`
+ * (read-only donor; GPL-3.0-only, adapted — see NOTICE.md in this folder).
+ *
+ * The grammar, from the donor header and unchanged here:
+ * - `PX = 3` CSS px per cell, discrete `TICK_MS = 100` ms beats.
+ * - Zero black outline, zero eye-specular noise, pure square geometry.
+ * - Shade char `'s'` (the darker pass of the body colour); 1×2 vertical pupil `'o'`.
+ * - Species base phases come from the donor's `SPECIES_DEF`, so a pet's idle starts at
+ *   its own point in the cycle instead of in lockstep with every other species.
+ *
+ * Frame shape: `{ ox, oy, rows }` — `rows` is the cell glyph grid, `ox`/`oy` its cell
+ * offset inside the 16×10 body grid. `. ` and ` ` are transparent; every other glyph
+ * indexes the species palette in `PALETTES`.
+ */
+
+/** CSS px per pixel cell (donor `PX`). */
+export const PX = 3
+/** Discrete animation beat, in milliseconds (donor `TICK`). */
+export const TICK_MS = 100
+/** Design box the donor's geometry is authored against, in CSS px. */
+export const CANVAS_W = 96
+export const CANVAS_H = 84
+/** Where the 16×10 body grid starts inside that box, in CELLS (donor `OX`/`OY`). */
+export const GRID_OX = 8
+export const GRID_OY = 17
+
+/** One layer: a glyph grid placed at a cell offset. */
+export interface PixelFrame {
+  ox: number
+  oy: number
+  rows: readonly string[]
+}
+
+/** A named set of layers — a body part's frames, or the shared symbol/prop table. */
+export type FrameDict = Readonly<Record<string, PixelFrame>>
+
+/** Every part group a species can address. Absent groups (`ears`/`legs` on the whale) are undefined. */
+export interface SpeciesParts {
+  shadow: FrameDict
+  body: FrameDict
+  eyes: FrameDict
+  mouth?: FrameDict
+  legs?: FrameDict
+  ears?: FrameDict
+  paws?: FrameDict
+  tail?: FrameDict
+  clawL?: FrameDict
+  clawR?: FrameDict
+}
+
+/** Cell glyph -> CSS colour. `'#'` is the body, `'s'` its shade, `'o'` the pupil. */
+export type PixelPalette = Readonly<Record<string, string>>
+
+/** The four donor species. `whale` is this app's default (V4). */
+export type SpeciesId = 'whale' | 'cat' | 'dragon' | 'clawd'
+
+export const SPECIES_ORDER: readonly SpeciesId[] = ['whale', 'cat', 'dragon', 'clawd']
+
+/** Per-species idle phase offset + the label the settings control shows. */
+export const SPECIES_DEF: Readonly<Record<SpeciesId, { label: string; basePhase: number }>> = {
+  whale: { label: 'DeepSeek Whale', basePhase: 31 },
+  cat: { label: 'Gemini Cat', basePhase: 14 },
+  dragon: { label: 'GPT Dragon', basePhase: 23 },
+  clawd: { label: 'Claude Clawd', basePhase: 0 },
+}
+
+/** The species' part dictionaries, exactly as the donor composes them. */
 export const SPECIES_PARTS: Readonly<Record<SpeciesId, SpeciesParts>> = {
   whale: {
     shadow: {

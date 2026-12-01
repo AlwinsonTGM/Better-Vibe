@@ -436,6 +436,23 @@ export function App(): JSX.Element {
   }
 
   /**
+   * A click on a TAB in the chrome bar (V7). A tab whose Thread already owns a column
+   * only moves focus there — exactly what `focusPane` does — because a tab click must
+   * never delete the empty draft sitting in the other column (the sidebar's own
+   * `selectThreadInWorkspace` reconciles drafts, and that is right for the sidebar but
+   * wrong for a tab pointing at a conversation already on screen). A tab-only Thread
+   * still takes the full path: it has to load into the focused column.
+   */
+  function selectTabThread(workspaceId: string, threadId: string): void {
+    const wts = workspaceThreadStateFor(workspaceThreads, workspaceId)
+    if (wts?.panes.includes(threadId)) {
+      focusPane(workspaceId, threadId)
+      return
+    }
+    selectThreadInWorkspace(workspaceId, threadId)
+  }
+
+  /**
    * Split / merge the conversation columns (V6). Splitting opens a SECOND session
    * beside the first: the most recent other open Thread when the Workspace has one,
    * else a fresh draft — so the button always yields two columns to work in. Merging
@@ -1435,6 +1452,7 @@ export function App(): JSX.Element {
         canGoBack={navHistory.past.length > 0}
         canGoForward={navHistory.future.length > 0}
         onToggleSplit={toggleSplitPane}
+        onSelectTab={selectTabThread}
         chromeActions={chromeActions}
       />
 

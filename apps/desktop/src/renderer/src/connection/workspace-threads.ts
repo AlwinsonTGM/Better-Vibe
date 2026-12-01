@@ -162,6 +162,9 @@ export function workspaceThreadsReducer(
     case 'split': {
       const cur = state[action.workspaceId]
       if (!cur) return state
+      // Nothing to split FROM: a Workspace with no column (see `remove`) has no left
+      // half, so a "split" here would produce a duplicated or `undefined` slot.
+      if (cur.panes.length === 0) return state
       // A column cannot show the Thread the OTHER column shows, and a one-slot
       // layout cannot duplicate its only Thread into a second column.
       if (cur.panes.length === 1 && cur.panes[0] === action.threadId) return state
@@ -212,10 +215,11 @@ export function workspaceThreadsReducer(
       const selected = { ...cur.selected }
       delete selected[action.threadId] // drop its cached picks too (#72)
       // A deleted Thread also leaves its pane slot. The FOCUSED pane falls back to
-      // the surviving slot when there was a split; when it was the only pane,
-      // `active` stays put and the caller's paired `select` back to the
-      // connection's primary Thread (never deletable) refills the slot — the same
-      // contract as before panes existed.
+      // the surviving slot when there was a split; when it was the only pane the list
+      // is left EMPTY on purpose (the column has nothing to show) and the caller's
+      // paired `select` back to the connection's primary Thread refills it —
+      // `placeInFocusedPane` opens a column when there is none, precisely so that
+      // recovery cannot be a dead end.
       const panes = cur.panes.filter((pane) => pane !== action.threadId)
       const active = panes.includes(cur.active)
         ? cur.active
@@ -279,6 +283,11 @@ function placeInFocusedPane(
   threadId: string,
 ): Pick<WorkspaceThreadState, 'panes' | 'active'> {
   if (cur.panes.includes(threadId)) return { panes: cur.panes, active: threadId }
+  // An EMPTY slot list is a dead end — `map` over it stays empty, so no later select
+  // could ever refill the column. `remove` can leave one behind (it drops the deleted
+  // Thread's slot and does not invent a replacement), so the first select after it
+  // opens the column instead of mapping nothing.
+  if (cur.panes.length === 0) return { panes: [threadId], active: threadId }
   return { panes: cur.panes.map((pane) => (pane === cur.active ? threadId : pane)), active: threadId }
 }
 

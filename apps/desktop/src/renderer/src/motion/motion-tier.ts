@@ -113,10 +113,13 @@ export function writeMotionTier(storage: MotionStorage, tier: MotionTier): void 
   }
 }
 
-/** The one place that decides "is motion allowed at all" for a resolved tier. */
-export function isMotionEnabled(tier: MotionTier): boolean {
-  return tier !== 'off'
-}
+/*
+ * There is deliberately no `isMotionEnabled(tier)` here: a bare `tier !== 'off'`
+ * answers "yes" while `prefers-reduced-motion` applies, which is exactly the lie the
+ * guard exists to prevent. Ask `reduced-motion.ts` instead — `effectiveMotionTier()`
+ * resolves the tier AND the guard, so `effectiveMotionTier() !== 'off'` is the honest
+ * predicate and it lives where the precedence does.
+ */
 
 /**
  * Reduced motion outranks the stored preference: `prefers-reduced-motion` (or the

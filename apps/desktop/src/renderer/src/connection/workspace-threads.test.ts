@@ -515,6 +515,25 @@ describe('panes (V6: parallel side-by-side sessions)', () => {
     expect(s.w1.active).toBe('a')
   })
 
+  it('recovers from an emptied slot list instead of dead-ending', () => {
+    // `remove` of the ONLY pane leaves no column (the caller pairs it with a select
+    // back to the primary Thread). That select — or any later one — must open a
+    // column again; `map` over an empty list used to leave it empty forever.
+    let s = connected('a')
+    s = workspaceThreadsReducer(s, { type: 'remove', workspaceId: 'w1', threadId: 'a' })
+    expect(s.w1.panes).toEqual([])
+    s = workspaceThreadsReducer(s, { type: 'select', workspaceId: 'w1', threadId: 'b' })
+    expect(s.w1.panes).toEqual(['b'])
+    expect(s.w1.active).toBe('b')
+    // …and a split with no column to split from is a no-op, never a duplicated slot.
+    const empty = workspaceThreadsReducer(connected('a'), {
+      type: 'remove',
+      workspaceId: 'w1',
+      threadId: 'a',
+    })
+    expect(workspaceThreadsReducer(empty, { type: 'split', workspaceId: 'w1', threadId: 'b' })).toBe(empty)
+  })
+
   it('panesOf is empty for an unconnected or unselected Workspace', () => {
     expect(panesOf(connected('a'), 'w9')).toEqual([])
     expect(panesOf(connected('a'), null)).toEqual([])

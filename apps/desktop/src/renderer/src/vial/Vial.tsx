@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type JSX } from 'react'
-import { useMediaQuery } from '../lib/use-media-query'
+import { useEffectiveMotionTier } from '../motion'
 import { useResolvedTheme } from '../shell/resolved-theme-store'
 import type { ContextUsage } from '../conversation/reducer'
 import { mountPhysicalWaterVial } from './vial-core.js'
@@ -42,8 +42,6 @@ const VIAL_DESIGN_HEIGHT = 220
 const VIAL_LABEL_MIN_WIDTH = 72
 /** Default display width: a slim tube that does not crowd the composer. */
 const VIAL_DEFAULT_WIDTH = 60
-/** Stable media query (the hook re-subscribes on a new string). */
-const REDUCE_MOTION_QUERY = '(prefers-reduced-motion: reduce)'
 /**
  * Debug switch for the canvas2d fallback (also what the e2e run flips): set to `2d` in
  * `localStorage` and reload to render the fallback on a machine whose GPU is fine.
@@ -71,7 +69,10 @@ export function Vial({
   fallbackContextWindow?: number | null
   width?: number
 }): JSX.Element {
-  const reduceMotion = useMediaQuery(REDUCE_MOTION_QUERY)
+  // The motion layer's guard, not the raw media query (V7): `off` in Settings has to
+  // freeze the water exactly as the OS setting does, and `data-ignore-reduced-motion`
+  // has to be honoured here like everywhere else. One owner for the veto.
+  const reduceMotion = useEffectiveMotionTier() === 'off'
   const dark = useResolvedTheme() === 'dark'
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const vialRef = useRef<WaterVialHandle | null>(null)
@@ -202,14 +203,15 @@ export function Vial({
       ) : (
         /* The core owns this canvas' backing store (it sizes it by DPR); we only set the
            display box, so the tube scales without losing its 96:220 geometry.
-           Keyed on `reduceMotion`: the mount effect re-runs when that veto flips, and
-           re-mounting the core onto a canvas that already owns a context fails (a
-           shader error, then B1's permanent `unavailable` state) — so the toggle gets a
-           FRESH node instead. Without the key, turning on reduce-motion killed the vial
-           for the rest of the session, which is exactly backwards for the user who
-           needs it. */
+           Keyed on the mount effect's OWN inputs (`reduceMotion`, `width`): that effect
+           re-runs whenever either changes, and re-mounting the core onto a canvas that
+           already owns a context fails (a shader error, then B1's permanent
+           `unavailable` state) — so every re-run gets a FRESH node. Keying on the veto
+           alone fixed the reduced-motion toggle (which used to kill the vial for the
+           rest of the session, exactly backwards for the user who needs it) and left the
+           same trap on a width change, which a resize reaches. */
         <canvas
-          key={reduceMotion ? 'reduced' : 'motion'}
+          key={`${reduceMotion ? 'reduced' : 'motion'}-${width}`}
           ref={canvasRef}
           className="block shrink-0"
           style={{ width, height }}

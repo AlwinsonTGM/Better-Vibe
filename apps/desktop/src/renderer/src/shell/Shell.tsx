@@ -15,6 +15,7 @@ import {
   setSidebarWidth,
 } from './sidebar-width-store'
 import { cn } from '../lib/utils'
+import { sidebarToggleExpands } from './sidebar-responsive'
 import { planLabel } from '../auth/plan-label'
 import { useAccountPlan } from '../auth/use-account-plan'
 import { Menu, MenuContent, MenuItem, MenuTrigger } from '../ui/menu'
@@ -66,6 +67,7 @@ export function Shell({
   canGoBack,
   canGoForward,
   onToggleSplit,
+  onSelectTab,
   chromeActions,
 }: {
   /** Whether the left sidebar is collapsed (#127) — animate its width to 0 (still mounted). */
@@ -131,6 +133,13 @@ export function Shell({
   canGoForward: boolean
   /** Split / merge the conversation columns (V6) — App decides what the second is. */
   onToggleSplit: () => void
+  /**
+   * Select a Thread FROM THE TAB STRIP (V6/V7). Separate from `actions.selectThread`
+   * on purpose: a tab whose Thread already owns a column only FOCUSES that column,
+   * and focusing must not run the abandon-draft reconciliation a sidebar click runs
+   * (it would discard an empty draft the user can see in the other column).
+   */
+  onSelectTab: (workspaceId: string, threadId: string) => void
   /** App-owned right-cluster controls (open-in-editor, side panel, terminal). */
   chromeActions: ReactNode
 }): JSX.Element {
@@ -202,7 +211,8 @@ export function Shell({
         rows={rows}
         panes={panes}
         collapsed={collapsed}
-        onSelectThread={actions.selectThread}
+        sidebarExpands={sidebarToggleExpands({ collapsed, overlay })}
+        onSelectThread={onSelectTab}
         onNewThread={onNewThread}
         onToggleSplit={onToggleSplit}
         onOpenSearch={onOpenSearch}

@@ -6,7 +6,6 @@ import {
   MOTION_TIER_OPTIONS,
   applyMotionTier,
   getMotionTier,
-  isMotionEnabled,
   isMotionTier,
   motionTierOption,
   parseMotionTier,
@@ -92,11 +91,14 @@ describe('motion-tier — storage', () => {
 })
 
 describe('motion-tier — resolution', () => {
-  it('treats only off as "no motion"', () => {
-    expect(isMotionEnabled('off')).toBe(false)
-    expect(isMotionEnabled('subtle')).toBe(true)
-    expect(isMotionEnabled('standard')).toBe(true)
-    expect(isMotionEnabled('ultra')).toBe(true)
+  it('resolves the guard into the tier, so only a resolved off means "no motion"', () => {
+    // The honest predicate is `effectiveMotionTier() !== 'off'` (reduced-motion.ts owns
+    // the precedence); the tier half alone must never claim motion is allowed.
+    expect(resolveMotionTier('off', false)).toBe('off')
+    expect(resolveMotionTier('subtle', false)).toBe('subtle')
+    expect(resolveMotionTier('standard', false)).toBe('standard')
+    expect(resolveMotionTier('ultra', false)).toBe('ultra')
+    expect(resolveMotionTier('ultra', true)).toBe('off')
   })
 
   it('lets reduced motion outrank every stored tier', () => {
