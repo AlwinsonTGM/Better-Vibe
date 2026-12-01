@@ -97,21 +97,24 @@ export function mountVialSurface<T>(
 /** The slice of `HTMLCanvasElement` this module reads. */
 type ProbeCanvas = Pick<HTMLCanvasElement, 'isConnected' | 'getContext'>
 
+/** Does a 2d context still answer here? A `getContext` that throws means no. */
+function probe2d(canvas: ProbeCanvas, getContext2d: (canvas: ProbeCanvas) => unknown): boolean {
+  try {
+    return Boolean(getContext2d(canvas))
+  } catch {
+    return false
+  }
+}
+
 /** Probe the host canvas for what `resolveVialSurface` needs. Never throws. */
 export function readSurfaceEvidence(
   canvas: ProbeCanvas,
   rendererMode: 'webgl2' | '2d',
   getContext2d: (canvas: ProbeCanvas) => unknown = (target) => target.getContext('2d'),
 ): VialSurfaceEvidence {
-  let has2d = false
-  try {
-    has2d = Boolean(getContext2d(canvas))
-  } catch {
-    has2d = false
-  }
   return {
     rendererMode,
     canvasConnected: canvas.isConnected !== false,
-    canvasHas2d: has2d,
+    canvasHas2d: probe2d(canvas, getContext2d),
   }
 }
