@@ -10,6 +10,7 @@ import { Environment } from './Environment'
 import { ThemeControl } from './ThemeControl'
 import { PaletteControl } from '../theme/PaletteControl'
 import { MotionControl } from '../motion/MotionControl'
+import { CompanionControl } from '../companions/CompanionControl'
 
 /** The selected Workspace's connected agent + its advertised auth, for the Account section. */
 export interface AccountInfo {
@@ -69,6 +70,15 @@ export function SettingsView({
         {/* Prism palettes: three families × the light/dark above = the six quadrants.
             Owned by theme/** (T1); this settings section is its only shared-file touch. */}
         <PaletteControl />
+      </section>
+      {/* ─── Pixel companion (V4, prism-v2) ────────────────────────────────────
+          Its own section rather than a line under Appearance: unlike a palette family the
+          pet is an animated presence in the composer, so the control's caption has to say
+          what it does. Owned by companions/** — this block is that zone's only shared-file
+          touch here. */}
+      <section className="flex flex-col gap-2">
+        <h2 className="text-[13px] font-semibold text-muted-foreground">Pixel companion</h2>
+        <CompanionControl />
       </section>
       {/* ─── Motion (V3, prism-v2) ─────────────────────────────────────────────
           The Prism motion tier. Owned by motion/** — this block is that zone's only

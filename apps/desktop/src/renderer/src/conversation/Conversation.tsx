@@ -46,6 +46,7 @@ import { MessageScroller } from './MessageScroller'
 import { Item } from './items/Item'
 import { UsageBar } from './items/UsageBar'
 import { Vial } from '../vial/Vial'
+import { CompanionStrip } from '../companions/CompanionStrip'
 import { contextWindowFor } from '../model-picker/catalog-merge'
 import { loadModelCatalog, useModelCatalog } from '../model-picker/catalog-store'
 import { WorkingRow } from './items/WorkingRow'
@@ -622,6 +623,15 @@ export function Conversation({
     [modelCatalog, models?.currentModelId],
   )
 
+  // ─── Pixel companion state (V4, prism-v2) ────────────────────────────────
+  // A permission item stays pending until the user answers it (the reducer then records
+  // the choice), so this one boolean is the whole extra input the pet needs beyond
+  // `isProcessing`. Owned by companions/**, not by this container.
+  const awaitingApproval = useMemo(
+    () => state.items.some((item) => item.kind === 'permission' && item.chosenOptionId === null),
+    [state.items],
+  )
+
   // Land a Search jump (#174 slice 3) once this Thread's items are rendered.
   // `hadJumpPending` is captured at MOUNT so the scroller's initial bottom-pin
   // is suppressed for exactly the open that carries a jump (state can't flip later).
@@ -716,6 +726,19 @@ export function Conversation({
             usage={state.usage}
             streaming={state.isProcessing}
             fallbackContextWindow={fallbackContextWindow}
+          />
+        </div>
+
+        {/* ─── Pixel companion (V4, prism-v2) ─────────────────────────────────────
+            The donor's procedural pet, between the vial above and the Composer below.
+            Those two booleans are the entire coupling: a turn in flight, and a permission
+            request still waiting on the user. `companions/rig.ts` turns them into poses and
+            `companions/CompanionStrip.tsx` owns the canvas and its tick; this container only
+            supplies the state. Owned by companions/** — the vial block above is T2's. */}
+        <div className="conv-measure">
+          <CompanionStrip
+            streaming={state.isProcessing}
+            awaitingApproval={awaitingApproval}
           />
         </div>
 
