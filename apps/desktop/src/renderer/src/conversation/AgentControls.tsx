@@ -1,5 +1,5 @@
 import { type JSX } from 'react'
-import { Check, ChevronDown, Shield, Sliders, type LucideIcon } from 'lucide-react'
+import { Check, ChevronDown, Shield, type LucideIcon } from 'lucide-react'
 import type {
   ThreadConfigAxis,
   ThreadModes,
@@ -9,12 +9,14 @@ import type {
 import { Menu, MenuContent, MenuItem, MenuTrigger } from '../ui/menu'
 import { cn } from '../lib/utils'
 import { ModelDropdown } from '../model-picker/ModelDropdown'
+import { EffortControl } from '../effort/EffortControl'
 import { modesWithoutBotProfiles } from './ordinary-modes'
 
 /**
  * The composer's agent-controls (#66): Mode / Model / Reasoning-effort pickers,
- * each showing the Thread's current value and a base-ui menu of its options. Vibe-
- * owned, display-from-session-state (ADR-0007): the current values come from the
+ * each showing the Thread's current value and a picker of its options — a base-ui
+ * menu for Mode, and (V2/V5) a faceted dropdown for Model and Effort. Vibe-owned,
+ * display-from-session-state (ADR-0007): the current values come from the
  * connection (sourced from `session/new`), and a pick fires `onSetConfig` which App
  * reflects OPTIMISTICALLY and reverts on failure — a change emits no notification.
  *
@@ -75,16 +77,15 @@ export function AgentControls({
           onSelect={(value) => onSetConfig('model', value)}
         />
       )}
-      {/* V5's thinking-effort control mounts HERE, as the chip next to the model chip
-          (`session/set_config_option` with `configId: "thinking"`; per-model levels are
-          `findEntry(catalog, modelId).reasoning`). V2 deliberately leaves the slot empty:
-          the plain "Reasoning effort" chip below stands in until V5 replaces it. */}
       {reasoningEffort && (
-        <AgentControl
-          label="Reasoning effort"
-          icon={Sliders}
-          current={reasoningEffort.current}
-          options={reasoningEffort.options.map((o) => ({ value: o.value, label: o.name ?? titleCase(o.value) }))}
+        // The Effort axis is the faceted dropdown from V5, in the slot V2 left next to
+        // the model chip: same seam as before — `onSetConfig('reasoningEffort', …)` →
+        // `session/set_config_option` with `configId: "thinking"` — now with the
+        // session's own level names and the current model's levels annotated from the
+        // catalogue (`findEntry(catalog, modelId).reasoning`).
+        <EffortControl
+          effort={reasoningEffort}
+          modelId={models?.currentModelId ?? null}
           disabled={disabled}
           onSelect={(value) => onSetConfig('reasoningEffort', value)}
         />
@@ -155,9 +156,4 @@ function AgentControl({
       </MenuContent>
     </Menu>
   )
-}
-
-/** Title-case a bare effort value (`off` -> `Off`) when the agent gives no `name`. */
-function titleCase(value: string): string {
-  return value.length === 0 ? value : value[0].toUpperCase() + value.slice(1)
 }
