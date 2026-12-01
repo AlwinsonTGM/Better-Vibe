@@ -7,6 +7,7 @@ import { WorkspaceNav, type ThreadRowActions, type WorkspaceFlags } from './work
 import { BotsSection } from '../bots/BotsSection'
 import type { BotSidebarRow } from '../bots/bot-rows'
 import { UpdateReadyChip } from './UpdateReadyChip'
+import { ChromeBar } from '../chrome/ChromeBar'
 import {
   clampSidebarWidth,
   DEFAULT_SIDEBAR_WIDTH,
@@ -155,7 +156,33 @@ export function Shell({
   const hidden = collapsed && !overlay
 
   return (
-    <div className={cn('flex min-h-0 flex-1', dragging && 'select-none')}>
+    <div className="flex min-h-0 flex-1 flex-col">
+      {/* ═══ v2 CHROME BAR MOUNT (V1) ═══════════════════════════════════════════════
+          The frameless window's own top bar (renderer/src/chrome/ChromeBar.tsx). It is
+          fed exclusively from what the shell already receives — the Workspace list, nav
+          state, the unified rows and the per-Workspace live flags — so this mount adds
+          no state and no IPC of its own.
+
+          Two handlers stay unwired here because they live in App, which this ticket does
+          not own: `onToggleSidebar` (App's `toggleSidebar`) and the nav-history
+          back/forward pair (`goNavHistory`). Passed them, the bar's controls light up;
+          unwired they render disabled instead of pretending to work. Until the legacy
+          #113 header in App.tsx retires (V6/V7), its controls remain the live ones.
+          ═══════════════════════════════════════════════════════════════════════════ */}
+      <ChromeBar
+        workspaces={workspaces}
+        nav={nav}
+        workspaceFlags={workspaceFlags}
+        rows={rows}
+        collapsed={collapsed}
+        onSelectThread={actions.selectThread}
+        onNewThread={onNewThread}
+        onOpenSearch={onOpenSearch}
+        onOpenSkills={onOpenSkills}
+        onOpenSettings={onOpenSettings}
+      />
+
+      <div className={cn('flex min-h-0 flex-1', dragging && 'select-none')}>
       {/* The sidebar stays MOUNTED when collapsed (#127) — its state (open projects,
           scroll, the #138 fold list) survives, so re-expanding is instant. The OUTER
           <aside> animates only its width (0 ↔ the resized width) and clips
@@ -265,6 +292,7 @@ export function Shell({
           padding lives in each outlet view (the chat column / the p-6 wrappers in
           App's outlet), not here. */}
       <main className="min-w-0 flex-1 overflow-y-auto">{outlet}</main>
+      </div>
     </div>
   )
 }
