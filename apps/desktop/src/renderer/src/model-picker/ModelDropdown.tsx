@@ -11,6 +11,7 @@ import { Popover as BasePopover } from '@base-ui/react/popover'
 import { Check, ChevronDown, Cpu } from 'lucide-react'
 import type { ThreadModels } from '../../../shared/ipc'
 import { cn } from '../lib/utils'
+import { useGroupEntrance } from '../motion'
 import {
   buildPickerModels,
   describeContextWindow,
@@ -64,6 +65,9 @@ export function ModelDropdown({
   const catalog = useModelCatalog()
   const [focused, setFocused] = useState(0)
   const rowRefs = useRef<(HTMLButtonElement | null)[]>([])
+  // The rows cascade in behind `.bv-panel-enter` (V3, M2): one ref on the list, one
+  // attribute on each row, and the motion layer does the rest.
+  const listRef = useGroupEntrance(open)
 
   // Warm the shared catalogue once per app session; the hook above repaints when it
   // lands. Both this dropdown and the vial's fallback read the same store.
@@ -167,6 +171,7 @@ export function ModelDropdown({
               </span>
             </div>
             <div
+              ref={listRef}
               role="listbox"
               aria-label="Model"
               onKeyDown={onKeyDown}
@@ -241,6 +246,7 @@ function ModelRow({
         .filter(Boolean)
         .join(' · ')}
       tabIndex={tabIndex}
+      data-motion-row
       onFocus={onFocus}
       onClick={onSelect}
       className={cn(

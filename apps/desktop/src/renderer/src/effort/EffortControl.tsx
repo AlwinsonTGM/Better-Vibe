@@ -11,6 +11,7 @@ import { Popover as BasePopover } from '@base-ui/react/popover'
 import { Check, ChevronDown, Sliders } from 'lucide-react'
 import type { ThreadReasoningEffort } from '../../../shared/ipc'
 import { cn } from '../lib/utils'
+import { useGroupEntrance } from '../motion'
 import { loadModelCatalog, useModelCatalog } from '../model-picker/catalog-store'
 import { isNavKey, nextIndex } from '../model-picker/dropdown-nav'
 import {
@@ -60,6 +61,9 @@ export function EffortControl({
   const catalog = useModelCatalog()
   const [focused, setFocused] = useState(0)
   const rowRefs = useRef<(HTMLButtonElement | null)[]>([])
+  // The levels cascade in behind `.bv-panel-enter`, same seam as the model panel
+  // (V3, M2): one ref on the list, one attribute per row.
+  const listRef = useGroupEntrance(open)
 
   // Warm the shared catalogue (same store as the model chip); the hook repaints when
   // it lands. Reads once per app session by design (see catalog-store.ts).
@@ -154,6 +158,7 @@ export function EffortControl({
               </span>
             </div>
             <div
+              ref={listRef}
               role="listbox"
               aria-label="Reasoning effort"
               onKeyDown={onKeyDown}
@@ -226,6 +231,7 @@ function EffortRow({
           : level.label
       }
       tabIndex={tabIndex}
+      data-motion-row
       onFocus={onFocus}
       onClick={onSelect}
       className={cn(

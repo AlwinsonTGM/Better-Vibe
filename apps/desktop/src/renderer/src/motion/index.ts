@@ -85,7 +85,22 @@ export {
   subscribeReducedMotion,
 } from './reduced-motion'
 
-export { useEffectiveMotionTier, useMotionTier } from './use-motion'
+export { useEffectiveMotionTier, useGroupEntrance, useMotionTier } from './use-motion'
+
+export {
+  GROUP_RISE_PX,
+  GROUP_ROW_ATTRIBUTE,
+  GROUP_SPRING,
+  GROUP_STAGGER_MS,
+  MAX_GROUP_STAGGER_MS,
+  SUBTLE_GROUP_STAGGER_MS,
+  clampStaggerMs,
+  groupEntranceKeyframes,
+  staggerGroup,
+  staggerRowsIn,
+} from './stagger-group'
+
+export type { GroupStaggerOptions } from './stagger-group'
 
 export {
   BUTTON_PRESS_PHYSICS,

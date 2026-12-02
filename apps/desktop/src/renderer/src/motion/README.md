@@ -109,6 +109,27 @@ Micro-interactions are the `standard`/`ultra` feel: at `off` and `subtle` the bi
 arms nothing. `prefers-reduced-motion` is the guard's business — a press that does run
 still goes through `spring()`, which commits the resting frame instead of animating.
 
+### Staggered groups (the rows of an arriving panel)
+
+A panel that arrives on `.bv-panel-enter` does not need its rows staggered by hand. Mark
+the rows and let the group helper do it:
+
+```tsx
+import { useGroupEntrance } from '../motion'
+
+const listRef = useGroupEntrance(open) // the surface's own open state
+return (
+  <div ref={listRef} role="listbox">
+    <button data-motion-row>…</button>
+  </div>
+)
+```
+
+`staggerGroup()` / `staggerRowsIn()` are the primitives underneath (`GROUP_SPRING`
+360/28, 45ms a row clamped 0–300, `subtle` caps the step at 20ms and the total at 96ms,
+`off` collapses every delay). Rows run `fill: 'backwards'`, so a cascading list never
+flashes in fully drawn. The panel's arrival is the surface; this is the rows inside it.
+
 ### Canvas / WebGL (V4's companions)
 
 ```ts
@@ -146,6 +167,7 @@ hosts, and an injected animator records the physics — with one block running t
 | `springs.ts` | presets + the closed-form solver (`springLinear`) |
 | `animate.ts` | easing tokens, `spring()`, `stagger()`, `linear()` support test |
 | `micro-interactions.ts` | the delegated press/hover springs (`bindMicroInteractions`) |
+| `stagger-group.ts` | row cascades: `staggerGroup`, `staggerRowsIn`, the group constants |
 | `motion-tier.ts` | the persisted tier, its store, DOM application |
 | `reduced-motion.ts` | the guard (tier `off` / OS setting / explicit opt-out) |
 | `use-motion.ts` | React bindings |
