@@ -1,7 +1,7 @@
 {
   "name": "better-vibe",
   "private": true,
-  "version": "0.1.0",
+  "version": "1.0.0",
   "type": "module",
   "description": "Better-Vibe — an Obsidian Prism-style desktop client for the Mistral Vibe CLI, driven over the Agent Client Protocol (ACP).",
   "main": "./out/main/index.js",

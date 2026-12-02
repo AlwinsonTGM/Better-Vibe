@@ -44,7 +44,7 @@ import type {
  */
 
 const PROTOCOL_VERSION = 1
-const CLIENT_INFO = { name: 'better-vibe', version: '0.1.0' } as const
+const CLIENT_INFO = { name: 'better-vibe', version: '1.0.0' } as const
 
 /**
  * How long connect will WAIT for the eager primary `session/new` (ADR-0012) before
