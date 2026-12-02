@@ -156,8 +156,9 @@ export interface SecureWriteDeps {
  * re-resolution between open and write. All handles close in `finally`.
  *
  * Portability: `O_NOFOLLOW` is POSIX. Where it is undefined (e.g. Windows) we
- * fall back to a path-based `writeFile` — confinement was already validated and
- * the primary target is macOS/darwin where `O_NOFOLLOW` is defined.
+ * fall back to a path-based `writeFile` — AFTER the containment guard above, which
+ * must hold on every platform; the primary target is macOS/darwin where
+ * `O_NOFOLLOW` is defined.
  */
 export async function secureWriteWithinRoot(
   realRoot: string,
@@ -168,15 +169,19 @@ export async function secureWriteWithinRoot(
   const openFn = deps.open ?? open
   const C = fsConstants
 
+  // The containment guard runs BEFORE the O_NOFOLLOW fallback, so it holds on every
+  // platform: on Windows `O_NOFOLLOW` is undefined and the fallback used to return
+  // first, making this defense-in-depth check POSIX-only.
+  const rel = relative(realRoot, target)
+  if (rel === '' || rel.startsWith('..') || isAbsolute(rel)) {
+    throw new Error(`secureWriteWithinRoot: target escapes the root: ${target}`)
+  }
+
   if (C.O_NOFOLLOW === undefined) {
     await writeFile(target, content, 'utf8')
     return
   }
 
-  const rel = relative(realRoot, target)
-  if (rel === '' || rel.startsWith('..') || isAbsolute(rel)) {
-    throw new Error(`secureWriteWithinRoot: target escapes the root: ${target}`)
-  }
   const parts = rel.split(sep).filter((p) => p.length > 0)
 
   const handles: FileHandle[] = []
@@ -205,8 +210,16 @@ export async function secureWriteWithinRoot(
  * (the not-yet-created tail) stay literal; later `..` still pops, names append.
  */
 async function resolveLikeKernel(target: string): Promise<string> {
-  const parts = target.split(/[/\\]+/).filter((p) => p.length > 0)
-  let acc = isAbsolute(target) ? parse(target).root : resolve('.')
+  const root = isAbsolute(target) ? parse(target).root : resolve('.')
+  // Split only the part AFTER the root: on Windows the root (`C:\`) already names the
+  // drive, but splitting the WHOLE target also yields a bare `C:` component, so the
+  // walk started at `C:\C:` — an ENOENT the loop swallows, leaving every later step
+  // prefixed with it and refusing every drive-absolute write as an escape. A no-op on
+  // POSIX, where the root is `/` and no component duplicates it.
+  const parts = (isAbsolute(target) ? target.slice(root.length) : target)
+    .split(/[/\\]+/)
+    .filter((p) => p.length > 0)
+  let acc = root
   for (const part of parts) {
     if (part === '.') continue
     if (part === '..') {

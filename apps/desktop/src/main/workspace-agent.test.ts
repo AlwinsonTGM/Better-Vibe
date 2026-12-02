@@ -1,4 +1,7 @@
 import { describe, it, expect, vi } from 'vitest'
+import { mkdtempSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import {
   AUTH_HINT,
   SessionLoadError,
@@ -1061,9 +1064,15 @@ describe('WorkspaceAgent.disposeGracefully() (TB5 #50)', () => {
 async function connectWriting(
   fake: CapturingFake,
   writeTextFile: (path: string, content: string) => Promise<void>,
+  // The Workspace the writes are confined to. The default is the historical POSIX
+  // literal; the in-Workspace serve test passes a REAL temp dir instead, because a
+  // drive-less literal resolves asymmetrically on win32 (the root drive-qualifies
+  // through resolve(), a device-rooted target does not) and would refuse every
+  // write for fixture reasons rather than behavior reasons.
+  workspaceDir: string = '/abs/workspace',
 ): Promise<WorkspaceAgent> {
   const agent = new WorkspaceAgent({
-    workspaceDir: '/abs/workspace',
+    workspaceDir,
     spawn: () => fake.child,
     writeTextFile,
   })
@@ -1095,22 +1104,29 @@ async function waitFor(done: () => boolean, ticks = 50): Promise<void> {
 describe('WorkspaceAgent — write + permission (TB3)', () => {
   it('serves an in-Workspace fs/write_text_file by writing and replying {}', async () => {
     const fake = makeCapturingFake()
+    // A REAL Workspace dir: the write target must resolve inside it the way the
+    // agent's own platform resolves paths, not a POSIX literal's way.
+    const ws = mkdtempSync(join(tmpdir(), 'vibe-ws-'))
     const writes: Array<{ path: string; content: string }> = []
-    await connectWriting(fake, async (path, content) => {
-      writes.push({ path, content })
-    })
+    await connectWriting(
+      fake,
+      async (path, content) => {
+        writes.push({ path, content })
+      },
+      ws,
+    )
 
     fake.feed(
       JSON.stringify({
         jsonrpc: '2.0',
         id: 0,
         method: 'fs/write_text_file',
-        params: { path: '/abs/workspace/note.txt', content: 'hi', sessionId: SESSION_ID },
+        params: { path: join(ws, 'note.txt'), content: 'hi', sessionId: SESSION_ID },
       }) + '\n',
     )
     await waitFor(() => writes.length > 0)
 
-    expect(writes).toEqual([{ path: '/abs/workspace/note.txt', content: 'hi' }])
+    expect(writes).toEqual([{ path: join(ws, 'note.txt'), content: 'hi' }])
     const reply = sent(fake).find((m) => m.id === 0 && m.result !== undefined)
     expect(reply?.result).toEqual({})
   })

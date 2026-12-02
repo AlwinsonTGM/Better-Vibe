@@ -89,7 +89,8 @@ describe('handleFsWriteTextFile (Seam C)', () => {
  * target file may not exist yet). Exercised against REAL temp dirs + symlinks.
  */
 describe('handleFsWriteTextFile — symlink confinement (#8)', () => {
-  it('rejects a write through an in-Workspace symlink that escapes, without writing', async () => {
+  // Windows-only skip: symlinkSync needs Developer Mode/admin here (EPERM) — see the root AGENTS.md Windows note.
+  it.skipIf(process.platform === 'win32')('rejects a write through an in-Workspace symlink that escapes, without writing', async () => {
     const ws = mkdtempSync(join(tmpdir(), 'vibe-ws-'))
     const outside = mkdtempSync(join(tmpdir(), 'vibe-outside-'))
     // A symlink INSIDE the Workspace pointing OUT — lexically `evil/secret.txt`
@@ -116,7 +117,8 @@ describe('handleFsWriteTextFile — symlink confinement (#8)', () => {
     rmSync(outside, { recursive: true, force: true })
   })
 
-  it('rejects a `..` that climbs out THROUGH a symlink (raw uncollapsed path)', async () => {
+  // Windows-only skip: symlinkSync needs Developer Mode/admin here (EPERM) — see the root AGENTS.md Windows note.
+  it.skipIf(process.platform === 'win32')('rejects a `..` that climbs out THROUGH a symlink (raw uncollapsed path)', async () => {
     // base/{workspace, outside}; workspace/link -> outside.
     const base = mkdtempSync(join(tmpdir(), 'vibe-base-'))
     const ws = join(base, 'workspace')
@@ -171,7 +173,8 @@ describe('handleFsWriteTextFile — symlink confinement (#8)', () => {
     rmSync(ws, { recursive: true, force: true })
   })
 
-  it('allows a normal write when the Workspace root itself is reached via a symlink', async () => {
+  // Windows-only skip: symlinkSync needs Developer Mode/admin here (EPERM) — see the root AGENTS.md Windows note.
+  it.skipIf(process.platform === 'win32')('allows a normal write when the Workspace root itself is reached via a symlink', async () => {
     const realRoot = mkdtempSync(join(tmpdir(), 'vibe-realroot-'))
     const linkRoot = `${realRoot}-link`
     symlinkSync(realRoot, linkRoot) // linkRoot -> realRoot
@@ -196,8 +199,14 @@ describe('handleFsWriteTextFile — symlink confinement (#8)', () => {
  * confinement (realpath-then-write-by-path) leaves open, exercised against REAL
  * temp dirs + real symlinks. Attack paths use RAW string concat — never
  * path.join/resolve, which collapse `..` and HIDE the symlink (the #8 lesson).
+ *
+ * Windows-only skip: the fixture creates a symlink (symlinkSync needs Developer
+ * Mode/admin here — EPERM) and the O_NOFOLLOW refusal it asserts is POSIX-only
+ * (on win32 the SUT's documented fallback is a plain path-based writeFile), so
+ * neither the setup nor the asserted semantics can hold there. See the root
+ * AGENTS.md Windows note.
  */
-describe('handleFsWriteTextFile — #21 O_NOFOLLOW write hardening', () => {
+describe.skipIf(process.platform === 'win32')('handleFsWriteTextFile — #21 O_NOFOLLOW write hardening', () => {
   it('refuses a write whose final component is a PRE-EXISTING dangling symlink out of the Workspace', async () => {
     const ws = mkdtempSync(join(tmpdir(), 'vibe-ws-'))
     const outside = mkdtempSync(join(tmpdir(), 'vibe-outside-'))
@@ -228,7 +237,10 @@ describe('handleFsWriteTextFile — #21 O_NOFOLLOW write hardening', () => {
  * the write, then asserting O_NOFOLLOW refuses it and nothing lands outside.
  */
 describe('secureWriteWithinRoot (#21)', () => {
-  it('refuses when an INTERMEDIATE component is a symlink out of the root (ELOOP)', async () => {
+  // Windows-only skip: symlinkSync needs Developer Mode/admin here (EPERM), and the
+  // ELOOP refusal is POSIX-only — O_NOFOLLOW is undefined on win32, where the SUT's
+  // documented fallback is a plain path-based writeFile. See the root AGENTS.md Windows note.
+  it.skipIf(process.platform === 'win32')('refuses when an INTERMEDIATE component is a symlink out of the root (ELOOP)', async () => {
     const ws = mkdtempSync(join(tmpdir(), 'vibe-ws-'))
     const outside = mkdtempSync(join(tmpdir(), 'vibe-outside-'))
     // `ws/sub` is replaced (in place) by a symlink to `outside`. A path-based
@@ -243,7 +255,10 @@ describe('secureWriteWithinRoot (#21)', () => {
     rmSync(outside, { recursive: true, force: true })
   })
 
-  it('refuses when the FINAL component is a symlink out of the root (ELOOP)', async () => {
+  // Windows-only skip: symlinkSync needs Developer Mode/admin here (EPERM), and the
+  // ELOOP refusal is POSIX-only — O_NOFOLLOW is undefined on win32, where the SUT's
+  // documented fallback is a plain path-based writeFile. See the root AGENTS.md Windows note.
+  it.skipIf(process.platform === 'win32')('refuses when the FINAL component is a symlink out of the root (ELOOP)', async () => {
     const ws = mkdtempSync(join(tmpdir(), 'vibe-ws-'))
     const outside = mkdtempSync(join(tmpdir(), 'vibe-outside-'))
     symlinkSync(outside + '/file.txt', join(ws, 'file.txt'))
@@ -255,6 +270,8 @@ describe('secureWriteWithinRoot (#21)', () => {
     rmSync(outside, { recursive: true, force: true })
   })
 
+  // The containment guard runs BEFORE the O_NOFOLLOW fallback, so it throws on every
+  // platform — including win32, where the fallback path-writes without O_NOFOLLOW.
   it('throws when the target is not within the root', async () => {
     const ws = mkdtempSync(join(tmpdir(), 'vibe-ws-'))
     const outside = mkdtempSync(join(tmpdir(), 'vibe-outside-'))
@@ -281,7 +298,12 @@ describe('secureWriteWithinRoot (#21)', () => {
     rmSync(ws, { recursive: true, force: true })
   })
 
-  it('KNOWN RESIDUAL (accepted per ADR-0004): a live mid-walk swap of an intermediate dir to a symlink still escapes — needs openat to close', async () => {
+  // Windows-only skip: symlinkSync needs Developer Mode/admin here (EPERM), and the
+  // raced through-fd walk only exists where O_NOFOLLOW is defined (POSIX). See
+  // the root AGENTS.md Windows note.
+  it.skipIf(
+    process.platform === 'win32',
+  )('KNOWN RESIDUAL (accepted per ADR-0004): a live mid-walk swap of an intermediate dir to a symlink still escapes — needs openat to close', async () => {
     // This test ENCODES the known limitation honestly. Opens are by absolute
     // PATH (not openat relative to a held fd), so O_NOFOLLOW guards only each
     // path's FINAL component; a verified intermediate is re-traversed as a
