@@ -15,6 +15,15 @@ import {
  * App so the shared revert loop exists once and the stale-closure mirror ref lives
  * HERE instead of leaking into App.
  */
+
+/**
+ * The restart half of the confirmed-pick cache: called with a CONFIRMED MODEL pick so
+ * App can persist it per-Workspace (workspace-model-pick). Injected, so the hook stays
+ * free of storage concerns and tests stay pure. Never called for the optimistic
+ * update or a revert — only from the same `onOk` that caches the pick in memory.
+ */
+export type PersistConfirmedModelPick = (workspaceId: string, modelId: string) => void
+
 export interface ThreadControls {
   /**
    * Change an agent control for ONE Thread (#66/#70): reflect the pick OPTIMISTICALLY
@@ -22,7 +31,9 @@ export interface ThreadControls {
    * result is the only signal), fire the IPC, and on an `{ok:false}` REVERT to the
    * value shown before — leaving the control displaying the agent's real state — and
    * surface the error. On success cache the CONFIRMED pick (#72) so a later resume
-   * re-asserts it. A sibling Thread's controls are never touched.
+   * re-asserts it, and — on the model axis — hand it to `persistConfirmedModelPick` so
+   * the Workspace remembers it across a restart. A sibling Thread's controls are never
+   * touched.
    */
   changeThreadConfig(
     workspaceId: string,
@@ -42,6 +53,12 @@ export interface ThreadControls {
    * the cache from the ref so an async resume sees the latest, not its stale
    * render-time closure. No-ops for a fresh mint (no cache) and when the resumed value
    * already matches.
+   *
+   * `inheritedModelPick` (v2 residue): the Workspace's persisted model pick, standing in
+   * for a Thread with no cached intent (a restart reset dropped it). Merged HERE rather
+   * than seeded via a dispatch first — the mirror ref above is this render's state, so a
+   * just-dispatched seed would be invisible to it. Validated like every other value: a
+   * pick the resumed session no longer advertises yields nothing.
    */
   reassertAfterResume(
     workspaceId: string,
@@ -49,6 +66,7 @@ export interface ThreadControls {
     threadId: string,
     sessionId: string,
     controls: ThreadAgentControls,
+    inheritedModelPick?: string | null,
   ): void
   /**
    * Pre-select an agent control on a New-thread DRAFT (#75), before its first prompt
@@ -65,6 +83,7 @@ export interface ThreadControls {
 export function useThreadControls(
   workspaceThreads: WorkspaceThreadsState,
   wtDispatch: Dispatch<WorkspaceThreadsAction>,
+  persistConfirmedModelPick?: PersistConfirmedModelPick,
 ): ThreadControls {
   // Latest workspace-threads, mirrored into a ref so the async `reassertAfterResume`
   // (#72) reads the CURRENT selection cache — its render-time closure is stale by the
@@ -109,11 +128,16 @@ export function useThreadControls(
         // re-asserts it — Vibe resets Mode to `default` on `session/load`. Cached only
         // here, never on the optimistic update or the revert.
         wtDispatch({ type: 'cache-selection', workspaceId, threadId, axis, value })
+        // The model axis ALSO lifts to the per-Workspace store, so the pick survives a
+        // restart and seeds the next session (v2 residue; see workspace-model-pick).
+        if (axis === 'model') persistConfirmedModelPick?.(workspaceId, value)
       })
     },
 
-    reassertAfterResume(workspaceId, agentId, threadId, sessionId, controls) {
-      const selected = selectedFor(workspaceThreadsRef.current, workspaceId, threadId)
+    reassertAfterResume(workspaceId, agentId, threadId, sessionId, controls, inheritedModelPick) {
+      const cached = selectedFor(workspaceThreadsRef.current, workspaceId, threadId)
+      const selected =
+        inheritedModelPick && !cached.model ? { ...cached, model: inheritedModelPick } : cached
       for (const { axis, value } of reassertions(selected, controls)) {
         const prev = boundConfigValue(controls, axis) // the resumed value to revert to
         applyConfig('re-assert', workspaceId, agentId, threadId, sessionId, axis, value, prev)

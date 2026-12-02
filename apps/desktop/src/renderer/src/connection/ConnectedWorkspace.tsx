@@ -4,6 +4,7 @@ import type {
   ThreadAgentControls,
   ThreadConfigAxis,
   ThreadConnection,
+  ThreadControlIntent,
   ThreadMeta,
 } from '../../../shared/ipc'
 import type { BotHeaderActions, BotIdentity } from '../bots/BotHeader'
@@ -38,6 +39,14 @@ export interface ConversationPane {
   seedSessionId: string | null
   /** This Thread's OWN agent-controls (#70), or null when none are seeded yet. */
   controls: ThreadAgentControls | null
+  /**
+   * The Thread's cached control INTENT (#72 + the restart-persisted model pick): what a
+   * prompt carries so MAIN applies it to the minted/resumed session BEFORE the turn
+   * runs — the same pre-prompt apply Side Threads have always had. Without it, a
+   * main pane's first prompt raced its own bind re-assert, so a seeded model pick
+   * landed one turn late after a restart.
+   */
+  controlIntent: ThreadControlIntent
   /** Who this Thread is when it belongs to a Mistro Bot (#446), else null. */
   bot: BotIdentity | null
   /** Edit / Start over for that Bot (#447); null for an ordinary Thread. */
@@ -197,6 +206,9 @@ export function ConnectedWorkspace({
               onBound={(sessionId, boundControls) =>
                 onBound(pane.thread.id, sessionId, boundControls)
               }
+              // The Thread's standing intent, so main applies it pre-prompt (the
+              // bind re-assert then no-ops on the already-matching values).
+              controlIntent={pane.controlIntent}
               // A background Workspace stays mounted for streaming, but selection UI
               // portals outside its hidden wrapper. Only the on-screen owner may mount it.
               onAskInSideThread={isActive ? onAskInSideThread : undefined}

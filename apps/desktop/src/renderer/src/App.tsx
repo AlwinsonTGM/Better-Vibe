@@ -52,6 +52,11 @@ import {
 import type { MessageSelection } from './conversation/message-selection'
 import { replayCache, wireReplayCacheInvalidation } from './conversation/replay-cache'
 import { setWorkspaceControls, workspaceControlsKey } from './connection/workspace-controls-store'
+import {
+  getWorkspaceModelPick,
+  modelPickToSeed,
+  setWorkspaceModelPick,
+} from './connection/workspace-model-pick'
 import { PanelRight, Terminal } from 'lucide-react'
 import { IconButton } from './ui/icon-button'
 import { OpenInEditorButton } from './editors/OpenInEditorButton'
@@ -250,7 +255,14 @@ export function App(): JSX.Element {
 
   // The per-Thread agent-controls choreography (#66/#70/#72/#75, ADR-0007): the
   // optimistic-apply/revert/cache idiom + the stale-closure mirror ref live in the hook.
-  const controls = useThreadControls(workspaceThreads, wtDispatch)
+  // A CONFIRMED model pick is also lifted to the per-Workspace store, so it survives a
+  // restart and seeds the next session (v2 residue; workspace-model-pick).
+  const controls = useThreadControls(workspaceThreads, wtDispatch, (workspaceId, modelId) => {
+    const dir = recents.find((w) => w.id === workspaceId)?.dir
+    if (dir) {
+      setWorkspaceModelPick(window.localStorage, workspaceControlsKey(workspaceId, dir), modelId)
+    }
+  })
 
   async function runDetect(): Promise<void> {
     setLoading(true)
@@ -513,6 +525,39 @@ export function App(): JSX.Element {
   })
 
   /**
+   * Restart persistence of the model pick (v2's closing residue; workspace-model-pick):
+   * the per-Thread `selected` cache (#72) is renderer memory, so after a restart every
+   * minted or resumed Thread answers on the agent's configured default again. The
+   * per-Workspace pick is seeded as INTENT — the same `cache-selection` a draft pre-pick
+   * (#75) writes — so the EXISTING validated paths apply it: a first prompt carries it in
+   * `controlIntent` for main's pending apply (before the turn runs), and a resume's bind
+   * re-asserts it through `reassertions`, which also drops a pick the session no longer
+   * advertises. No second apply path, and a stale pick self-heals.
+   */
+
+  /** The Workspace's persisted pick, under the same key identity as the #153 controls cache. */
+  function persistedModelPickFor(workspaceId: string): string | null {
+    const dir = recents.find((w) => w.id === workspaceId)?.dir
+    return dir
+      ? getWorkspaceModelPick(window.localStorage, workspaceControlsKey(workspaceId, dir))
+      : null
+  }
+
+  /**
+   * Seed a minted/connected Thread with the Workspace's pick when the Thread has no model
+   * intent of its own. SAFE only outside a tick that already dispatched a
+   * `cache-selection` for this Thread (the `selected` read is this render's state): the
+   * call sites with a same-tick pre-pick guard on the pre-pick's own value instead.
+   */
+  function seedPersistedModelPick(workspaceId: string, threadId: string): void {
+    const value = modelPickToSeed(
+      selectedFor(workspaceThreads, workspaceId, threadId),
+      persistedModelPickFor(workspaceId),
+    )
+    if (value) wtDispatch({ type: 'cache-selection', workspaceId, threadId, axis: 'model', value })
+  }
+
+  /**
    * Record a Workspace connect outcome: set its ConnectState and, when connected,
    * (re)seed its per-session live-state with the agent's auto-opened Thread. Pull
    * focus to that Thread when the user is still on this Workspace (`focus`, or the
@@ -545,6 +590,9 @@ export function App(): JSX.Element {
         reasoningEffort: state.thread.reasoningEffort,
       },
     })
+    // The connect-time Thread inherits the Workspace's persisted pick (a re-warm keeps its
+    // own — `connect` preserves `selected`, and the seed defers to an existing intent).
+    seedPersistedModelPick(workspaceId, state.thread.threadId)
     if (focus || selectionRef.current === workspaceId) {
       selectThreadInNavigation({ workspaceId, threadId: state.thread.threadId })
     }
@@ -563,6 +611,10 @@ export function App(): JSX.Element {
   function newThread(workspaceId: string): void {
     const threadId = crypto.randomUUID()
     wtDispatch({ type: 'open', workspaceId, threadId })
+    // A fresh draft inherits the Workspace's pick as standing intent: the chip shows it,
+    // and the first prompt carries it to main, which applies it to the minted session
+    // BEFORE the turn runs — so a pick survives the restart the pick was made in.
+    seedPersistedModelPick(workspaceId, threadId)
     selectThreadInNavigation({ workspaceId, threadId })
   }
 
@@ -977,6 +1029,9 @@ export function App(): JSX.Element {
         focused: thread.id === focusedId,
         seedSessionId: seedSessionId(thread, wts?.bound ?? {}),
         controls: resolveActiveControls(workspaceThreads, conn, thread.id, window.localStorage),
+        // The standing intent a prompt carries to main's pre-prompt apply (#72, and
+        // the restart-persisted model pick) — see ConversationPane.controlIntent.
+        controlIntent: selectedFor(workspaceThreads, conn.workspaceId, thread.id),
         bot,
         botActions: botActionsFor(bot, conn.workspaceId),
         // Normally the Thread id; changed once by a "Start over" so the live view
@@ -1010,7 +1065,31 @@ export function App(): JSX.Element {
       wtDispatch({ type: 'bind', workspaceId: conn.workspaceId, threadId, sessionId, controls: boundControls })
       if (!boundControls) return
       if (reassert) {
-        controls.reassertAfterResume(conn.workspaceId, conn.agentId, threadId, sessionId, boundControls)
+        // v2 residue: a bind with no per-Thread model intent (a mint path that never
+        // seeded — a restored Side Thread, a Bot) inherits the Workspace's persisted
+        // pick. Applied through the SAME validated re-assert loop — and seeded into the
+        // cache too, so the display shows it and a later resume re-asserts it.
+        const inherited = modelPickToSeed(
+          selectedFor(workspaceThreads, conn.workspaceId, threadId),
+          persistedModelPickFor(conn.workspaceId),
+        )
+        if (inherited) {
+          wtDispatch({
+            type: 'cache-selection',
+            workspaceId: conn.workspaceId,
+            threadId,
+            axis: 'model',
+            value: inherited,
+          })
+        }
+        controls.reassertAfterResume(
+          conn.workspaceId,
+          conn.agentId,
+          threadId,
+          sessionId,
+          boundControls,
+          inherited,
+        )
       }
       setWorkspaceControls(
         window.localStorage,
@@ -1034,6 +1113,10 @@ export function App(): JSX.Element {
         const value = snapshot[axis]
         if (value) controls.preselectDraftConfig(conn.workspaceId, threadId, axis, value)
       }
+      // Inherit the Workspace's pick ONLY when the source Thread had no model of its own
+      // (the snapshot pre-pick above must win; the helper's `selected` read can't see a
+      // same-tick pre-pick, so the guard is the snapshot's own value).
+      if (!snapshot.model) seedPersistedModelPick(conn.workspaceId, threadId)
       stageMessageSelectionContext(threadId, selection)
       openWorkspaceSideThreadSurface(conn.workspaceId, threadId)
     }
