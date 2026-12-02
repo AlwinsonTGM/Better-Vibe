@@ -35,7 +35,10 @@ still on the 3.1.5 surface — **no method renames, no param reshapes**:
 - `session/new` → `{sessionId, modes, configOptions, _meta}`. No top-level `models` block
   (still gone, as at 2.24.1). `configOptions` carries three `type: "select"` entries —
   `mode` (ask / accept-edits / smart-approve / auto-approve), `model` (5–6 entries from
-  `~/.vibe/config.toml`), `thinking` (low / high / max) — each with `currentValue`.
+  `~/.vibe/config.toml`), `thinking` (a select whose options are the CURRENT MODEL's
+  configured levels — `low / medium / high` for mistral-large-4-0 at 3.1.5; the client's
+  own vocabulary is `off / low / medium / high / xhigh / max / minimal`, see
+  acp-capture §14.0) — each with `currentValue`.
 - `session/set_config_option` with `configId: "model"` → accepted, result carries the
   updated `configOptions`. `session/set_model` → `-32601 Method not found` (still removed).
 - `_auth/status` → `{authenticated: true, authState: "os_keyring", signOutAvailable: true, …}`.
@@ -63,7 +66,7 @@ The app therefore needs **no ACP changes** for 3.1.5; the `set_mode`/`set_model`
 | `session/load` | Load/resume an existing session (capability `loadSession:true`). Params `{sessionId, cwd, mcpServers}`; replays history as `session/update`s then resolves session-new-shaped (acp-capture §9). |
 | `session/prompt` | Send user input `{sessionId, prompt:[{type:"text",text}]}`; streams `session/update`; resolves with `{stopReason, usage, userMessageId}`. |
 | `session/cancel` | Cancel the active turn. **Shape unverified.** |
-| `session/set_config_option` | **The setter for all three axes** at 2.24.1. Params `{sessionId, configId, value}` (note `configId`, not `id`); `configId` is `mode` / `model` / `thinking`. Validates: an unknown value returns `-32602 "Unsupported config option …"`. Result carries the session's updated `configOptions`. (§10, §14.0) |
+| `session/set_config_option` | **The setter for all three axes** at 2.24.1. Params `{sessionId, configId, value}` (note `configId`, not `id`); `configId` is `mode` / `model` / `thinking`. Validates the OPTION (`-32602 "Unsupported config option …"` on an unknown `configId`) — but at 3.1.5 a `thinking` VALUE is NOT validated: `value:"ultra-nonsense"` answers `{ok}` and echoes it as `currentValue`, and the model client then silently sends without a level (verified, V5). Result carries the session's updated `configOptions`. (§10, §14.0) |
 | `session/set_mode` | Legacy Mode setter. Params `{sessionId, modeId}` → `{}`. ⚠️ **silently no-ops on an unknown id** (`{}`, indistinguishable from success) — prefer `set_config_option`. (§10) |
 | `session/set_model` | **REMOVED at 2.24.1** (`-32601 Method not found`). Was `{sessionId, modelId}` → `{}`, false-accepting any string. Use `set_config_option` with `configId:"model"`. (§10, §14.0) |
 
