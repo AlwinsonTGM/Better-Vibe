@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs'
-import { delimiter, isAbsolute, join } from 'node:path'
+import { win32 } from 'node:path'
 
 /**
  * Resolving the agent command for a Windows spawn (T4, prism-v1).
@@ -42,15 +42,24 @@ export interface ResolveOptions {
   exists?: (path: string) => boolean
 }
 
-/** Does `command` name a path rather than a command to look up? */
+/**
+ * Does `command` name a path rather than a command to look up?
+ *
+ * Every helper below resolves with `win32` path semantics on purpose: this whole
+ * branch only runs for `platform === 'win32'`, which can be injected — the seam
+ * the tests drive. Host-bound `join`/`delimiter`/`isAbsolute` made the injected
+ * contract host-dependent (a POSIX host split a Windows PATH on `:`), which is
+ * exactly what CI off Windows caught. On Windows the `win32` flavors are the
+ * host's own; off Windows they are what this branch has always meant.
+ */
 function namesAPath(command: string): boolean {
-  return command.includes('/') || command.includes('\\') || isAbsolute(command)
+  return command.includes('/') || command.includes('\\') || win32.isAbsolute(command)
 }
 
 /** The dirs of a PATH value, in search order. */
 function pathDirs(env: NodeJS.ProcessEnv): string[] {
   return (env.PATH ?? env.Path ?? '')
-    .split(delimiter)
+    .split(win32.delimiter)
     .filter((dir) => dir.length > 0)
 }
 
@@ -62,7 +71,7 @@ function searchPath(
 ): string | null {
   for (const dir of pathDirs(env)) {
     for (const extension of WINDOWS_EXTENSIONS) {
-      const candidate = join(dir, `${name}${extension}`)
+      const candidate = win32.join(dir, `${name}${extension}`)
       if (exists(candidate)) return candidate
     }
   }
@@ -76,7 +85,7 @@ function searchExact(
   exists: (path: string) => boolean,
 ): string | null {
   for (const dir of pathDirs(env)) {
-    const candidate = join(dir, fileName)
+    const candidate = win32.join(dir, fileName)
     if (exists(candidate)) return candidate
   }
   return null
@@ -84,7 +93,7 @@ function searchExact(
 
 /** `cmd.exe`, as the platform itself spells it. */
 function comspec(env: NodeJS.ProcessEnv): string {
-  return env.ComSpec ?? env.COMSPEC ?? join(env.SystemRoot ?? 'C:\\Windows', 'System32', 'cmd.exe')
+  return env.ComSpec ?? env.COMSPEC ?? win32.join(env.SystemRoot ?? 'C:\\Windows', 'System32', 'cmd.exe')
 }
 
 /**
