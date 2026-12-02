@@ -7,7 +7,7 @@
     },
     "apps/desktop": {
       "name": "better-vibe",
-      "version": "0.1.0",
+      "version": "1.0.0",
       "dependencies": {
         "@lexical/react": "^0.46.0",
         "@lydell/node-pty": "1.2.0-beta.12",
