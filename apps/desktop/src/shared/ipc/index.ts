@@ -21,6 +21,7 @@ import { terminalChannels } from './terminal'
 import { browserChannels } from './browser'
 import { searchChannels } from './search'
 import { skillsChannels } from './skills'
+import { appInfoChannels } from './app-info'
 import { appUpdateChannels } from './app-update'
 import { themeChannels } from './theme'
 import { botsChannels } from './bots'
@@ -46,6 +47,7 @@ export const IPC = {
   ...searchChannels,
   ...skillsChannels,
   ...appUpdateChannels,
+  ...appInfoChannels,
   ...themeChannels,
   ...botsChannels,
   ...routinesChannels,
@@ -65,6 +67,7 @@ export * from './browser'
 export * from './search'
 export * from './skills'
 export * from './app-update'
+export * from './app-info'
 export * from './theme'
 export * from './bots'
 export * from './routines'

@@ -7,6 +7,7 @@ import { useAccountPlan } from '../auth/use-account-plan'
 import { Button } from '../ui/button'
 import { IconButton } from '../ui/icon-button'
 import { Environment } from './Environment'
+import { About } from './About'
 import { ThemeControl } from './ThemeControl'
 import { PaletteControl } from '../theme/PaletteControl'
 import { MotionControl } from '../motion/MotionControl'
@@ -93,6 +94,14 @@ export function SettingsView({
       <section className="flex flex-col gap-2">
         <h2 className="text-[13px] font-semibold text-muted-foreground">Environment</h2>
         <Environment detect={detect} loading={loading} onRecheck={onRecheck} />
+      </section>
+      {/* ─── About (V4, issue #28) ─────────────────────────────────────────────
+          Last, and deliberately quiet: identity, licence, source, the trademark line.
+          The version comes from main (`app.getVersion()`) — the packaged package.json,
+          not this build tree. */}
+      <section className="flex flex-col gap-2">
+        <h2 className="text-[13px] font-semibold text-muted-foreground">About</h2>
+        <About />
       </section>
     </div>
   )

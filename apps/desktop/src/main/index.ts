@@ -53,6 +53,7 @@ import {
   type ThreadTitleEvent,
   type TranscriptEntryEvent,
   type AppUpdateStatusEvent,
+  type AppInfo,
   isThemePreference,
   isThemePalette,
   DEFAULT_THEME_PALETTE,
@@ -1030,6 +1031,15 @@ function registerIpc(deps: MainDeps): void {
   )
 
   ipcMain.handle(IPC.appUpdateGetStatus, (): AppUpdateStatusEvent => appUpdateStatus)
+
+  // The app's own identity (V4 About block, issue #28): the name pinned by the
+  // `app.setName(APP_DISPLAY_NAME)` call at the top of this file, and the version the
+  // RUNNING bundle carries — `app.getVersion()` reads the packaged package.json, so a
+  // stale `out/` can never report a version the artifact does not have.
+  ipcMain.handle(
+    IPC.appInfoGet,
+    (): AppInfo => ({ name: app.getName(), version: app.getVersion() }),
+  )
 
   ipcMain.handle(IPC.themeGet, (): ThemeState => themeState)
 

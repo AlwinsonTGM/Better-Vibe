@@ -24,6 +24,25 @@ files:
   # falls back to the exe/AppImage icon.
   - resources/icon.png
 
+# Every artifact carries its own licence, which is what GPL-3.0 practice asks of a
+# distributed binary and what the Obsidian Prism NOTICE's §7 terms assume the reader
+# can reach. Referenced from the repo root, never copied into the app tree: one source
+# of truth. `from` resolves against THIS directory (apps/desktop). They land in the
+# bundle's resources dir, next to app.asar — Settings → About points the user there.
+extraResources:
+  - from: ../../LICENSE
+    to: LICENSE
+  - from: ../../THIRD_PARTY_NOTICES.md
+    to: THIRD_PARTY_NOTICES.md
+  # The renderer bundles Geist and Geist Mono (`@fontsource-variable`, imported by
+  # main.tsx), so the font files ship inside out/renderer. SIL OFL-1.1 requires the
+  # copyright notice and licence text to travel WITH the fonts; read straight from the
+  # installed packages, so a font upgrade can never leave a stale licence behind.
+  - from: node_modules/@fontsource-variable/geist/LICENSE
+    to: licenses/geist-OFL-1.1.txt
+  - from: node_modules/@fontsource-variable/geist-mono/LICENSE
+    to: licenses/geist-mono-OFL-1.1.txt
+
 # @lydell/node-pty ships a prebuilt N-API binary per platform (darwin/linux/win,
 # x64/arm64) as separate optionalDependency packages — one `pty.node` that runs
 # under both Node and Electron with NO rebuild. So skip npmRebuild on every
@@ -85,10 +104,19 @@ linux:
   # deb metadata requires a maintainer contact; without one electron-builder warns
   # and falls back to package.json author.
   maintainer: Better-Vibe contributors <better-vibe@users.noreply.github.com>
+  # The synopsis/description are what `apt show` prints, so they describe the app as
+  # it ships TODAY: ACP-driven, Prism-styled, GPL-3.0 — and they carry the disclaimer
+  # the ToS research (mistral-tos-api-compliance.md §7.2) wants wherever the name is.
+  # It makes no model call of its own: every turn goes through the locally installed
+  # vibe-acp, which is also what keeps usage on the user's Vibe allowance.
   synopsis: An Obsidian Prism-style desktop client for the Mistral Vibe CLI
   description: >-
-    Better-Vibe is a desktop client for the Mistral Vibe CLI — streamed agent turns,
-    tool calls, approvals, git, and a terminal, in one window.
+    Better-Vibe is a GPL-3.0 desktop client for the Mistral Vibe CLI. It drives the
+    locally installed vibe-acp over the Agent Client Protocol — streamed agent turns,
+    tool calls and approval prompts, git and pull requests, a terminal and a browser
+    pane in one window, with Obsidian Prism-style themes across six palette quadrants
+    plus light and dark. It makes no model calls of its own. Not affiliated with
+    Mistral AI. "Mistral" and "Vibe" are trademarks of Mistral AI.
   # A stable, space-free binary name; also the default WM_CLASS Electron reports.
   # StartupWMClass must match it so GNOME/KDE/Wayland associate the running window
   # with its .desktop launcher (otherwise the taskbar shows a generic icon).
