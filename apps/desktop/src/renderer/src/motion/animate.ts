@@ -277,13 +277,20 @@ export interface StaggerOptions extends SpringAnimationOptions {
   maxDelay?: number
   /** Delay before the first element starts. */
   initialDelay?: number
+  /**
+   * The `subtle` tier's ceiling for the per-element step, in ms. The donor has two:
+   * 16 in `stagger`, 20 in its `staggerMs`-driven group runs. A group that wants the
+   * looser one asks for it; everything else keeps 16.
+   */
+  subtleStepMs?: number
 }
 
 /**
  * Animate a group in sequence. Keyframes may be a function of `(element, index, total)`.
  *
- * At `subtle` the donor tightens the choreography (16ms a step, 96ms total) and at `off`
- * every delay collapses to 0 — the group appears at once instead of cascading.
+ * At `subtle` the donor tightens the choreography (16ms a step — or `subtleStepMs` — and
+ * 96ms total) and at `off` every delay collapses to 0 — the group appears at once instead
+ * of cascading.
  */
 export function stagger(
   elements: readonly MotionTarget[] | NodeListOf<Element> | MotionTarget,
@@ -302,7 +309,8 @@ export function stagger(
   const tier = options.reducedMotion ? 'off' : (options.tier ?? effectiveMotionTier())
   const rawStep = Math.min(400, Math.max(0, options.delayStep ?? 28))
   const rawMax = Math.min(2000, Math.max(0, options.maxDelay ?? 320))
-  const step = tier === 'off' ? 0 : tier === 'subtle' ? Math.min(rawStep, 16) : rawStep
+  const subtleStep = Math.max(0, options.subtleStepMs ?? 16)
+  const step = tier === 'off' ? 0 : tier === 'subtle' ? Math.min(rawStep, subtleStep) : rawStep
   const initial = tier === 'off' ? 0 : Math.max(0, options.initialDelay ?? 0)
   const maxDelay = tier === 'off' ? 0 : tier === 'subtle' ? Math.min(rawMax, 96) : rawMax
 

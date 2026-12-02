@@ -207,6 +207,16 @@ describe('stagger()', () => {
     ])
   })
 
+  it('lets a group ask for the donor’s looser subtle step (20ms)', () => {
+    const elements = group(3)
+    stagger(
+      elements.map((element) => element.target),
+      frames,
+      { tier: 'subtle', delayStep: 45, subtleStepMs: 20, maxDelay: 1000 },
+    )
+    expect(elements.map((element) => element.recorded[0]?.options.delay)).toEqual([0, 20, 40])
+  })
+
   it('collapses every delay at off — the group appears at once', () => {
     const elements = group(3)
     const group_ = stagger(

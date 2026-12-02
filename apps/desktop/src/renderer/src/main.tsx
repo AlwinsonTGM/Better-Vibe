@@ -14,8 +14,15 @@ import './styles.css'
 // only existed once Settings had been opened, which is why the theme's own drifting rim
 // used to survive tier `off`.
 import './motion'
+import { bindMicroInteractions } from './motion'
 
 async function mountApp(): Promise<void> {
+  // The delegated press/hover springs (V3, M1): ONE set of listeners on the document, so
+  // every button, link, role-button, summary and icon host springs on press without a
+  // handler of its own. Bound once — a second call is a no-op — and unbound on unload.
+  const microInteractions = bindMicroInteractions(document)
+  window.addEventListener('beforeunload', microInteractions.unbind, { once: true })
+
   // Resolve and apply main's confirmed theme while the BrowserWindow is hidden.
   // The subscription is armed before the read, so a concurrent OS update wins.
   const stopThemeSync = await startThemeSync(window.api)
