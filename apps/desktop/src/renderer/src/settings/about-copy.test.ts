@@ -3,7 +3,7 @@ import {
   ABOUT_DISCLAIMER,
   ABOUT_FALLBACK_NAME,
   ABOUT_LICENSE,
-  ABOUT_LICENCE_FILES_LINE,
+  ABOUT_LICENSE_FILES_LINE,
   ABOUT_REPO_LABEL,
   ABOUT_REPO_URL,
   aboutIdentity,
@@ -24,8 +24,8 @@ describe('about copy', () => {
 
   it('names the licence the repository actually ships', () => {
     expect(ABOUT_LICENSE).toBe('GPL-3.0')
-    expect(ABOUT_LICENCE_FILES_LINE).toContain('License')
-    expect(ABOUT_LICENCE_FILES_LINE).toContain('third-party notices')
+    expect(ABOUT_LICENSE_FILES_LINE).toContain('License')
+    expect(ABOUT_LICENSE_FILES_LINE).toContain('third-party notices')
   })
 
   it('links the source at the label it is displayed with', () => {

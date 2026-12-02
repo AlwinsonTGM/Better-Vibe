@@ -25,7 +25,7 @@ export const ABOUT_DISCLAIMER =
   'Not affiliated with Mistral AI. "Mistral" and "Vibe" are trademarks of Mistral AI.'
 
 /** Where the licence and the donor notices ride inside a packaged app. */
-export const ABOUT_LICENCE_FILES_LINE =
+export const ABOUT_LICENSE_FILES_LINE =
   'License and third-party notices ship with the app, in its resources folder.'
 
 /** Before main answers — and if the read ever fails — the block still names itself. */

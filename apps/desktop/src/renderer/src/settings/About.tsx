@@ -3,7 +3,7 @@ import type { AppInfo } from '../../../shared/ipc'
 import {
   ABOUT_DISCLAIMER,
   ABOUT_LICENSE,
-  ABOUT_LICENCE_FILES_LINE,
+  ABOUT_LICENSE_FILES_LINE,
   ABOUT_REPO_LABEL,
   ABOUT_REPO_URL,
   aboutIdentity,
@@ -40,7 +40,7 @@ export function About(): JSX.Element {
       </div>
       <p className="text-[12px] leading-normal text-muted-foreground/80">{ABOUT_DISCLAIMER}</p>
       <p className="text-[12px] leading-normal text-muted-foreground/80">
-        {ABOUT_LICENCE_FILES_LINE}
+        {ABOUT_LICENSE_FILES_LINE}
       </p>
     </div>
   )
