@@ -12,6 +12,11 @@
  * at mount time into one word — `webgl2`, `2d` or `unavailable` — and `Vial.tsx` renders
  * an etched-glass placeholder for the last one instead of a bare canvas.
  *
+ * The classification is one-shot per ATTEMPT (B1), which is what P2/#22 builds on: a lost
+ * WebGL context is not re-probed on its own, so the placeholder carries an explicit retry
+ * control whose only job is `retryVialMount` — one attempt forward, mount again, and land
+ * back in the same honest state if the machine still has nothing to draw with.
+ *
  * Everything here is pure except `readSurfaceEvidence`, which only reads two properties
  * off the canvas, so both halves are unit-testable without a browser.
  */
@@ -117,4 +122,67 @@ export function readSurfaceEvidence(
     canvasConnected: canvas.isConnected !== false,
     canvasHas2d: probe2d(canvas, getContext2d),
   }
+}
+
+/**
+ * One mount attempt's life (B1 + P2/#22).
+ *
+ * B1 classifies a mount ONCE and the result is sticky, which is right (nothing should
+ * re-probe the GPU behind the user's back) and was also a dead end: a WebGL context lost
+ * mid-session left the vial in `unavailable` for the rest of that session, with no way
+ * back short of a reload. So the one-shot result is *state*, and `retryVialMount` is its
+ * one explicit reset.
+ */
+export interface VialMountState {
+  /** 0 for the first mount, +1 per retry. Part of the canvas key, so a retry gets a fresh node. */
+  attempt: number
+  /** What this attempt classified, or `null` while it is still mounting. */
+  surface: VialSurface | null
+  /** Why the last attempt had no surface; only rendered when `surface` is 'unavailable'. */
+  failure: VialFailureReason
+}
+
+/** The first mount, before anything has been classified. */
+export const VIAL_FIRST_MOUNT: VialMountState = {
+  attempt: 0,
+  surface: null,
+  failure: 'no-context',
+}
+
+/** What one mount attempt reported (the part of `VialSurfaceReport` the state needs). */
+export interface VialMountOutcome {
+  surface: VialSurface
+  /** `null` when a surface is live. */
+  reason: VialFailureReason | null
+}
+
+/** Record an attempt's classification, keeping the attempt it belongs to. */
+export function settleVialMount(state: VialMountState, outcome: VialMountOutcome): VialMountState {
+  return {
+    attempt: state.attempt,
+    surface: outcome.surface,
+    failure: outcome.reason ?? state.failure,
+  }
+}
+
+/**
+ * The reset seam: one attempt forward, back to "mounting". This is the ONLY exit from
+ * `unavailable`, and it is deliberately dumb — it cannot know whether the next mount will
+ * work, so a retry that fails again simply settles back into the same honest state.
+ */
+export function retryVialMount(state: VialMountState): VialMountState {
+  return { attempt: state.attempt + 1, surface: null, failure: state.failure }
+}
+
+/**
+ * The identity of the canvas node this attempt mounts onto. A retry — like a motion-tier
+ * or width change — must land on a FRESH `<canvas>`: the core cannot re-mount onto a node
+ * that already owns a context (it fails in the shader step), which would turn a retry that
+ * would have succeeded into a `mount-failed`.
+ */
+export function vialCanvasKey(
+  state: VialMountState,
+  { reduceMotion, width }: { reduceMotion: boolean; width: number },
+): string {
+  return `${reduceMotion ? 'reduced' : 'motion'}-${width}-${state.attempt}`
 }

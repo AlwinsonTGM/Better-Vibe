@@ -1,8 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import {
+  VIAL_FIRST_MOUNT,
   mountVialSurface,
   readSurfaceEvidence,
   resolveVialSurface,
+  retryVialMount,
+  settleVialMount,
+  vialCanvasKey,
+  type VialMountState,
   type VialSurfaceEvidence,
 } from './vial-surface'
 
@@ -123,5 +128,63 @@ describe('readSurfaceEvidence', () => {
   it('treats a missing isConnected as connected (an older DOM shim must not fake a failure)', () => {
     const canvas = { getContext: () => ({}) } as unknown as Parameters<typeof readSurfaceEvidence>[0]
     expect(readSurfaceEvidence(canvas, '2d').canvasConnected).toBe(true)
+  })
+})
+
+/**
+ * P2/#22 — the reset seam. B1's classification is one-shot ON PURPOSE (nothing re-probes
+ * the GPU behind the user's back), which used to mean a lost WebGL context stranded the
+ * vial in `unavailable` until a reload. The state below is that one-shot result; `retry`
+ * is its only exit, and it must not pretend the next attempt will work.
+ */
+describe('the mount lifecycle (retry seam)', () => {
+  const failed: VialMountState = settleVialMount(VIAL_FIRST_MOUNT, {
+    surface: 'unavailable',
+    reason: 'no-context',
+  })
+
+  it('starts on attempt 0, mounting, with nothing classified', () => {
+    expect(VIAL_FIRST_MOUNT).toEqual({ attempt: 0, surface: null, failure: 'no-context' })
+  })
+
+  it('records what an attempt classified, keeping the attempt it belongs to', () => {
+    expect(settleVialMount(VIAL_FIRST_MOUNT, { surface: 'webgl2', reason: null })).toEqual({
+      attempt: 0,
+      surface: 'webgl2',
+      failure: 'no-context',
+    })
+    expect(failed).toEqual({ attempt: 0, surface: 'unavailable', failure: 'no-context' })
+    expect(
+      settleVialMount(VIAL_FIRST_MOUNT, { surface: 'unavailable', reason: 'mount-failed' }).failure,
+    ).toBe('mount-failed')
+  })
+
+  it('moves one attempt forward and back to "mounting" — the only exit from unavailable', () => {
+    expect(retryVialMount(failed)).toEqual({ attempt: 1, surface: null, failure: 'no-context' })
+    expect(retryVialMount(retryVialMount(failed)).attempt).toBe(2)
+    expect(retryVialMount(VIAL_FIRST_MOUNT).attempt).toBe(1)
+  })
+
+  it('lands honestly back in the same state when the retry fails again', () => {
+    // A machine that still has no drawing surface: the attempt is classified again, gets
+    // the same answer, and nothing marks the vial as recovered or as permanently broken.
+    const retried = retryVialMount(failed)
+    const again = settleVialMount(retried, { surface: 'unavailable', reason: 'no-context' })
+    expect(again).toEqual({ attempt: 1, surface: 'unavailable', failure: 'no-context' })
+  })
+
+  it('clears a previous failure once a retry really gets a surface', () => {
+    const recovered = settleVialMount(retryVialMount(failed), { surface: '2d', reason: null })
+    expect(recovered).toEqual({ attempt: 1, surface: '2d', failure: 'no-context' })
+  })
+
+  it('gives every attempt its own canvas node (a used node cannot be re-mounted)', () => {
+    const first = vialCanvasKey(failed, { reduceMotion: false, width: 60 })
+    const retried = vialCanvasKey(retryVialMount(failed), { reduceMotion: false, width: 60 })
+    expect(retried).not.toBe(first)
+    // ...and the two other re-mount triggers keep their distinction.
+    expect(vialCanvasKey(failed, { reduceMotion: true, width: 60 })).not.toBe(first)
+    expect(vialCanvasKey(failed, { reduceMotion: false, width: 96 })).not.toBe(first)
+    expect(vialCanvasKey(failed, { reduceMotion: false, width: 60 })).toBe(first)
   })
 })

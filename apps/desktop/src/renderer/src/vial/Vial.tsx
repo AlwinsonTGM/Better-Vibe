@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type JSX } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type JSX } from 'react'
 import { useEffectiveMotionTier } from '../motion'
 import { usePalette } from '../theme/prism-theme'
 import { useResolvedTheme } from '../shell/resolved-theme-store'
@@ -6,7 +6,15 @@ import type { ContextUsage } from '../conversation/reducer'
 import { mountPhysicalWaterVial } from './vial-core.js'
 import type { VialAccentTone, WaterVialHandle, VialHostState } from './vial-core.js'
 import { VIAL_UNAVAILABLE_CAPTION, VIAL_UNAVAILABLE_HINT, VialUnavailable } from './vial-frame'
-import { mountVialSurface, readSurfaceEvidence, type VialFailureReason, type VialSurface } from './vial-surface'
+import {
+  VIAL_FIRST_MOUNT,
+  mountVialSurface,
+  readSurfaceEvidence,
+  retryVialMount,
+  settleVialMount,
+  vialCanvasKey,
+  type VialMountState,
+} from './vial-surface'
 import {
   VIAL_MODEL_MAX_HINT,
   deriveVialReading,
@@ -35,6 +43,13 @@ import {
  * element: an unpainted white 60x137 box. So mount is classified (`./vial-surface.ts`) before
  * the loop starts, and an unusable surface swaps the canvas — permanently — for the etched
  * glass placeholder in `./vial-frame.tsx`, with `data-vial-renderer="unavailable"` for e2e.
+ *
+ * "Permanently" was the half of B1 that P2 (#22) fixes: a WebGL context lost MID-SESSION left
+ * the vial unavailable for the rest of the session with no way back but a reload. The
+ * classification is still one-shot per attempt — nothing re-probes the GPU behind the user's
+ * back — but the placeholder now carries an explicit retry control, whose only job is
+ * `retryVialMount`: one attempt forward, a fresh canvas node, classification again, and the
+ * same honest state if this machine still has nothing to draw with.
  */
 
 /** Native design box of the donor's drawing, in CSS px. The geometry is hardcoded to it. */
@@ -84,9 +99,12 @@ export function Vial({
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const vialRef = useRef<WaterVialHandle | null>(null)
   const startLoopRef = useRef<(() => void) | null>(null)
-  /** `null` while mounting; after that whatever the mount produced. */
-  const [surface, setSurface] = useState<VialSurface | null>(null)
-  const [failure, setFailure] = useState<VialFailureReason>('no-context')
+  /**
+   * The one-shot classification, as state (B1 + P2): `surface` is `null` while an attempt
+   * mounts, and `unavailable` is sticky until the user's retry resets it.
+   */
+  const [mount, setMount] = useState<VialMountState>(VIAL_FIRST_MOUNT)
+  const mountAttempt = mount.attempt
 
   const reading = useMemo(
     () => deriveVialReading({ usage, streaming, fallbackContextWindow }),
@@ -128,13 +146,12 @@ export function Vial({
         }),
       (mounted) => readSurfaceEvidence(canvas, mounted.getDebugState().rendererMode),
     )
-    setSurface(attempt.surface)
+    setMount((previous) => settleVialMount(previous, attempt))
 
     // No usable surface: release the handle and let the next render replace the canvas with
     // the placeholder. Nothing is left on screen for a GPU-less machine to paint white.
     const handle = attempt.handle
     if (attempt.surface === 'unavailable' || handle === null) {
-      setFailure(attempt.reason ?? 'mount-failed')
       handle?.dispose()
       return
     }
@@ -171,7 +188,7 @@ export function Vial({
       vialRef.current = null
       handle.dispose()
     }
-  }, [reduceMotion, width])
+  }, [reduceMotion, width, mountAttempt])
 
   useEffect(() => {
     vialRef.current?.setTheme(dark)
@@ -206,30 +223,35 @@ export function Vial({
 
   const label = vialLabel(reading)
   const height = Math.round((width * VIAL_DESIGN_HEIGHT) / VIAL_DESIGN_WIDTH)
-  const unavailable = surface === 'unavailable'
+  const unavailable = mount.surface === 'unavailable'
+  // The retry reset seam (P2/#22): one attempt forward puts `surface` back to `null`, which
+  // re-keys the canvas (a fresh node) and re-runs the mount effect — classification and all.
+  const retry = useCallback(() => setMount(retryVialMount), [])
 
   return (
     <div
       className="flex items-center gap-3"
       data-vial
-      data-vial-renderer={surface ?? undefined}
+      data-vial-renderer={mount.surface ?? undefined}
+      data-vial-attempt={mount.attempt}
       data-vial-fill={reading.fill.toFixed(3)}
       data-vial-window-source={label.windowSource}
     >
       {unavailable ? (
-        <VialUnavailable width={width} height={height} reason={failure} />
+        <VialUnavailable width={width} height={height} reason={mount.failure} onRetry={retry} />
       ) : (
         /* The core owns this canvas' backing store (it sizes it by DPR); we only set the
            display box, so the tube scales without losing its 96:220 geometry.
-           Keyed on the mount effect's OWN inputs (`reduceMotion`, `width`): that effect
-           re-runs whenever either changes, and re-mounting the core onto a canvas that
-           already owns a context fails (a shader error, then B1's permanent
+           Keyed on the mount effect's OWN inputs (`reduceMotion`, `width`, the attempt):
+           that effect re-runs whenever any changes, and re-mounting the core onto a canvas
+           that already owns a context fails (a shader error, then B1's permanent
            `unavailable` state) — so every re-run gets a FRESH node. Keying on the veto
            alone fixed the reduced-motion toggle (which used to kill the vial for the
            rest of the session, exactly backwards for the user who needs it) and left the
-           same trap on a width change, which a resize reaches. */
+           same trap on a width change, which a resize reaches. The attempt joins them for
+           P2's retry, which is the same trap on the same node. */
         <canvas
-          key={`${reduceMotion ? 'reduced' : 'motion'}-${width}`}
+          key={vialCanvasKey(mount, { reduceMotion, width })}
           ref={canvasRef}
           className="block shrink-0"
           style={{ width, height }}
