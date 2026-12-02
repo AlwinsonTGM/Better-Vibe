@@ -15,6 +15,15 @@
  * as the surface it lies on (an opaque `--muted` band would cut a stripe across the smoked
  * glass of a sidebar or popover).
  *
+ * But one ladder is NOT one perceived step: alpha blending is asymmetric, because the eye
+ * judges contrast, not ink. 16% of a light foreground over a near-black canvas triples its
+ * luminance (a clear hairline), while 16% of a dark foreground over a near-white canvas
+ * darkens it by barely a sixth — which is exactly the mid-gray thumb the vision pass flagged
+ * on the light quadrants. The light theme therefore spends MORE ink for the SAME perceived
+ * step: a `data-theme='light'` ladder offset eight points up (24/38/50). Still the same
+ * single derivation (the quadrant's own `--foreground`, no per-palette values), so the
+ * structural rule above is untouched — a light quadrant still cannot get a light thumb.
+ *
  * Chromium-only on purpose: this is Electron, and `::-webkit-scrollbar` is the only
  * mechanism that gives a HOVER state. The standard `scrollbar-width`/`scrollbar-color`
  * pair is deliberately NOT set anywhere — in Chromium 121+ a non-`auto` `scrollbar-width`
@@ -31,6 +40,17 @@
   --scrollbar-thumb: color-mix(in srgb, var(--foreground) 16%, transparent);
   --scrollbar-thumb-hover: color-mix(in srgb, var(--foreground) 30%, transparent);
   --scrollbar-thumb-active: color-mix(in srgb, var(--foreground) 42%, transparent);
+}
+
+/*
+ * The light ladder (see the asymmetry note above): the same steps, eight points of ink
+ * higher, so a light quadrant's thumb reads as a shade of the hairline the dark quadrants
+ * already get — not as mid-gray. Keyed on the resolved theme alone, never on a palette.
+ */
+:root[data-theme='light'] {
+  --scrollbar-thumb: color-mix(in srgb, var(--foreground) 24%, transparent);
+  --scrollbar-thumb-hover: color-mix(in srgb, var(--foreground) 38%, transparent);
+  --scrollbar-thumb-active: color-mix(in srgb, var(--foreground) 50%, transparent);
 }
 
 /* Both axes: a horizontal gutter is rare here but must not stay native. */
