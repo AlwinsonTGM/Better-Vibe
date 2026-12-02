@@ -64,6 +64,11 @@ import { SearchPalette } from './search/SearchPalette'
 import { SkillsView } from './skills/SkillsView'
 import { Shell, type WorkspaceFlags } from './shell/Shell'
 import { firstRunState } from './shell/first-run'
+import {
+  promoteWorkspaceFirstPrompt,
+  stashThreadFirstPrompt,
+  stashWorkspaceFirstPrompt,
+} from './shell/first-prompt-queue'
 import { installBannerMessage } from './shell/install-banner'
 import { InstallBanner } from './shell/InstallBanner'
 import { findSelectedThread, type NavState } from './shell/nav-reducer'
@@ -597,6 +602,11 @@ export function App(): JSX.Element {
     }
     connDispatch({ type: 'set', workspaceId, state })
     if (state.status !== 'connected') return
+    // The hero's "chat right away" on an idle Workspace rides on the WORKSPACE
+    // until this moment; the connect names the Thread it landed on, so the
+    // stash moves onto that id — the Conversation takes and sends it on mount.
+    // A no-op for every ordinary connect (nothing stashed).
+    promoteWorkspaceFirstPrompt(workspaceId, state.thread.threadId)
     // Seed the connect-time (primary) Thread's controls per-Thread (#70) from the
     // connection's `session/new` values — every sibling Thread later seeds its own on
     // `bind`. A non-default selection lost to a session reset (re-warm / cold continue)
@@ -631,7 +641,7 @@ export function App(): JSX.Element {
    * record under this preserved id. So an abandoned draft leaves zero residue and
    * vanishes on restart; the sidebar only ever lists prompted Threads.
    */
-  function newThread(workspaceId: string): void {
+  function newThread(workspaceId: string): string {
     const threadId = crypto.randomUUID()
     wtDispatch({ type: 'open', workspaceId, threadId })
     // A fresh draft inherits the Workspace's pick as standing intent: the chip shows it,
@@ -639,6 +649,7 @@ export function App(): JSX.Element {
     // BEFORE the turn runs — so a pick survives the restart the pick was made in.
     seedPersistedModelPick(workspaceId, threadId)
     selectThreadInNavigation({ workspaceId, threadId })
+    return threadId
   }
 
   /**
@@ -666,6 +677,27 @@ export function App(): JSX.Element {
     const target = nav.selectedWorkspaceId ?? recents[0]?.id ?? null
     if (target) newThreadInWorkspace(target)
     else void openProject()
+  }
+
+  /**
+   * The new-chat hero's "chat right away" submit (shell/EmptyState): start the
+   * machinery and hand the text to the first-prompt seam
+   * (shell/first-prompt-queue), which the mounted Conversation drains on mount.
+   * Same target rule as `startNewChat`; the two routes differ by connection
+   * state — a warm Workspace mints a draft Thread NOW (the text rides on its
+   * id), an idle one gets `selectWorkspace`'d and the text rides on the
+   * WORKSPACE until its connect lands, when `applyConnectResult` promotes it
+   * onto the agent's auto-opened Thread.
+   */
+  function startChatFromEmptyState(text: string): void {
+    const target = nav.selectedWorkspaceId ?? recents[0]?.id ?? null
+    if (!target) return
+    if (connections[target]?.status === 'connected') {
+      stashThreadFirstPrompt(newThread(target), text)
+    } else {
+      stashWorkspaceFirstPrompt(target, text)
+      selectWorkspace(target)
+    }
   }
 
   // The Mistro Bot lifecycle (#447): create / save / delete / Start over, behind
@@ -1437,6 +1469,12 @@ export function App(): JSX.Element {
                   loading={loading}
                   opening={opening}
                   workspaceName={selectedWorkspaceName}
+                  chatTargetName={
+                    recents.find(
+                      (w) => w.id === (nav.selectedWorkspaceId ?? recents[0]?.id),
+                    )?.displayName ?? null
+                  }
+                  onStartChat={startChatFromEmptyState}
                   onRecheck={() => void runDetect()}
                   onOpenProject={() => void openProject()}
                 />

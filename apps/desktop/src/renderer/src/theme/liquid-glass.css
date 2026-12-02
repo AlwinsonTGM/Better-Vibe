@@ -1,0 +1,77 @@
+/*
+ * Liquid Glass bridge — glisse (MIT, © Kelvin Zhang, https://github.com/0kzh/glisse)
+ * mapped onto the Prism theme. Glisse's material is themed ONLY through its
+ * documented `--lg-*` custom properties (see _research/glisse/skills/glisse/theming.md);
+ * everything else the library resolves itself. This file is Better-Vibe's own
+ * adaptation: it decides which Prism token each glisse knob reads from, so every
+ * glisse surface (buttons, fields, glass cards) takes on the active quadrant with
+ * no per-component theming. Dark mode needs no mapping: glisse follows the
+ * `data-theme` attribute that prism-theme.ts already writes on the document root.
+ *
+ * Gated like prism-surfaces.css: an app without a palette armed keeps glisse's
+ * own defaults (the :root[data-palette] scope below), while the base :root block
+ * carries only the palette-independent decisions (corner shape, accent).
+ */
+
+:root {
+  /* Apple's squircle corners everywhere the engine supports `corner-shape`
+     (Chromium 139+; Electron 42 qualifies). Older engines keep round corners. */
+  --lg-corner-shape: squircle;
+  /* The accent that fills primary actions and sliders: the theme's own accent. */
+  --lg-fill: var(--primary);
+  /* Text and icons on glass follow the theme's ink. */
+  --lg-foreground: var(--foreground);
+  /* Destructive actions keep the theme's danger tone. */
+  --lg-destructive: var(--destructive);
+  /* A switch's tracks follow the theme's action tones. */
+  --lg-on: var(--primary);
+  --lg-off: var(--muted-foreground);
+  /* Glass frosts as far as the Prism smoked-glass primitive does (20px). */
+  --lg-blur: var(--bv-v2-glass-blur, 20px);
+}
+
+/* The glass tint itself: dark quadrants get smoked glass, light quadrants milk
+   glass. Both stay translucent so the Prism key-light wash and the hero aurora
+   (below) are what the glass frosts and bends. */
+:root[data-palette][data-theme='dark'] {
+  --lg-glass: color-mix(in srgb, var(--bv-surface-2, #232329) 26%, transparent);
+}
+
+:root[data-palette][data-theme='light'] {
+  --lg-glass: color-mix(in srgb, #ffffff 58%, transparent);
+}
+
+/* ── The hero aurora ──────────────────────────────────────────────────────────
+   Liquid glass reads only over something worth bending (glisse skill, glass
+   rule #2). The new-chat hero paints one: a soft, palette-aware spectrum wash —
+   the donor's own cobalt→iris→coral key-light pairing plus the accent — that
+   glisse surfaces frost and refract. It is decorative, so it is marked with
+   `aria-hidden` and `data-glisse-backdrop` (the pixel source glisse bends in
+   engines that don't sample the live page; Chromium, our engine, always does). */
+.liquid-aurora {
+  background:
+    radial-gradient(
+      42% 52% at 20% 28%,
+      color-mix(in srgb, var(--bv-prism-cobalt, #4c8df6) 36%, transparent),
+      transparent 72%
+    ),
+    radial-gradient(
+      46% 58% at 84% 16%,
+      color-mix(in srgb, var(--bv-prism-iris, #9b72cb) 32%, transparent),
+      transparent 74%
+    ),
+    radial-gradient(
+      52% 64% at 64% 88%,
+      color-mix(in srgb, var(--primary) 26%, transparent),
+      transparent 78%
+    ),
+    radial-gradient(
+      38% 48% at 26% 82%,
+      color-mix(in srgb, var(--bv-prism-coral, #d96570) 22%, transparent),
+      transparent 70%
+    );
+}
+
+:root[data-theme='light'] .liquid-aurora {
+  opacity: 0.55;
+}

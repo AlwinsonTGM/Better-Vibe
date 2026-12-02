@@ -33,6 +33,7 @@
     "@lydell/node-pty": "1.2.0-beta.12",
     "chokidar": "^5.0.0",
     "electron-updater": "^6.6.2",
+    "glisse": "^1.0.2",
     "lexical": "^0.46.0"
   },
   "optionalDependencies": {

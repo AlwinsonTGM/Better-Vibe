@@ -39,6 +39,7 @@ import {
   transcriptHasImages,
 } from './replay'
 import { replayCache } from './replay-cache'
+import { takeThreadFirstPrompt } from '../shell/first-prompt-queue'
 import { peekPendingJump } from '../search/jump-store'
 import { TimelineActivityProvider, TimelineHandlersProvider } from './timeline-context'
 import { useJumpToItem } from './use-jump-to-item'
@@ -301,6 +302,18 @@ export function Conversation({
     }
   }, [thread.threadId])
 
+  // First-prompt take ("chat right away"): the new-chat hero (or the connect
+  // promotion in App) may have stashed this Thread's opening message against
+  // its id; send it here through the ORDINARY submitPrompt lifecycle, so the
+  // draft mints its durable session on this first prompt exactly like a
+  // composer send (#58). The take is DESTRUCTIVE — the seam's own guarantee
+  // that a StrictMode remount or a switch-away-and-back can never double-send
+  // the same opening prompt.
+  useEffect(() => {
+    const firstPrompt = takeThreadFirstPrompt(thread.threadId)
+    if (firstPrompt) void submitPrompt(firstPrompt, [])
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- submitPrompt (this mount's own) is stable; the take must run ONCE per mount.
+  }, [thread.threadId])
   // Unmount snapshot: give the folded view back to the cache so the next mount
   // of THIS Thread skips the JSONL re-read + re-fold. `put` refuses a mid-turn
   // (`isProcessing`) state — a turn outliving the unmount keeps teeing to the
