@@ -1,50 +1,163 @@
 # Better-Vibe
 
 A desktop client for the [Mistral Vibe](https://docs.mistral.ai/vibe/code/cli/install-setup) CLI,
-carrying Obsidian Prism's optical design: faceted smoked-glass themes, a shallow-water context
-vial, and a 2D periodic-table model picker.
+carrying Obsidian Prism's optical design: six faceted smoked-glass palettes, a shallow-water context
+vial above the composer, and spring choreography on everything you press.
 
-It is a **thin orchestrator**: it drives the locally installed `vibe-acp` (Agent Client
-Protocol — JSON-RPC 2.0 over stdio) and renders its output. The model loop, tool selection and
-code intelligence stay in Vibe. Authentication is delegated to Vibe entirely — sign-in opens
-Mistral's browser flow, and this app never stores credentials.
+**Not affiliated with Mistral AI.** Better-Vibe is an independent, GPL-3.0 client for the CLI you
+install and sign into yourself.
+
+## What it is
+
+A **thin orchestrator**. It spawns and supervises the locally installed `vibe-acp` (Agent Client
+Protocol — JSON-RPC 2.0 over stdio), sends prompts, renders the streamed output, serves the agent's
+file I/O and answers its permission requests. The model loop, tool selection and code intelligence
+stay in Vibe: this app has no language server and no embedded model.
+
+```text
+you ──▶ Better-Vibe (Electron + React) ──ACP over stdio──▶ vibe-acp ──▶ Mistral's Vibe backend
+```
+
+## Screenshots
+
+Every still is the built app, captured by
+[`apps/desktop/e2e/readme-capture.spec.ts`](apps/desktop/e2e/readme-capture.spec.ts) against the
+scripted test agent — not a mock-up. Captions describe what the frame contains.
+
+![Obsidian Dark — a full turn](docs/screenshots/01-hero-obsidian-dark.png)
+*Obsidian Dark, the flagship quadrant: one turn, the streamed reply, and the composer's mode, model
+and effort chips.*
+
+![Daylight Crystal — the same conversation in light](docs/screenshots/02-light-daylight-crystal.png)
+*The same conversation in Daylight Crystal (Obsidian light) — one of the six quadrants.*
+
+![Split view with the divider between the columns](docs/screenshots/03-split-view.png)
+*Split view: two columns on one workspace, with the draggable divider between them.*
+
+![The model dropdown](docs/screenshots/04-model-dropdown.png)
+*The model dropdown, opened from the composer. Each row states its context window.*
+
+![The reasoning-effort panel](docs/screenshots/05-effort-control.png)
+*The reasoning-effort control's panel: the session's own levels, annotated from your model
+catalogue.*
+
+![The update chip in the sidebar](docs/screenshots/06-update-chip.png)
+*The update chip in the sidebar's bottom band, after a background download finishes (driven here
+against a local stub feed).*
+
+![The context vial above the composer](docs/screenshots/07-context-vial.png)
+*The context vial above the composer, reading 1,234 of 200,000 tokens after this turn, next to the
+pixel companion.*
+
+Re-capture them with `bun run build && bunx playwright test readme-capture` in `apps/desktop`.
+
+## What shipped
+
+- **Six-palette Prism theme** — Obsidian Dark / Daylight Crystal, Titanium Indigo / Titanium Nebula,
+  Warm Charcoal / Warm Alabaster, plus a light/dark/system preference. Components read semantic
+  tokens; the only place a colour is written down is the palette layer itself (and `bun run lint`
+  enforces that).
+- **Context vial** — a shallow-water tube above the composer whose level is the session's live
+  context usage (a GL simulation, with a 2D fallback).
+- **Model dropdown and effort control** — the session's configured models and reasoning levels,
+  switched over ACP (`session/set_config_option`), with one shared ruling for what a context window
+  means wherever it is printed.
+- **Frameless chrome bar** — a branch chip (`branch → upstream`), a connection status pill, and
+  thread tabs across the top.
+- **Split view** — two columns side by side; alt-click (or middle-click) a tab to send it into the
+  other column, and drag the divider to resize.
+- **Spring motion** — the Obsidian Prism motion engine (closed-form spring solver, four tiers, and
+  a reduced-motion veto that outranks all of them), applied to presses, panel arrivals and group
+  entrances.
+- **Pixel companion** — the procedural pixel whale above the composer, with three other species to
+  pick from.
+- **Terminal, git and approvals** — a real PTY, a changes/diff/commit/PR panel, and inline cards for
+  the agent's permission requests.
+- **One-click auto-update chip** — see [Updates](#updates).
+- Also: `⌘K` search, a Skills browser, Bots, side threads, image attachments and slash commands.
 
 ## Requirements
 
-- The Mistral Vibe CLI installed so that `vibe` and `vibe-acp` are on `PATH`, and signed in
-  (run `vibe` once).
-- [Bun](https://bun.sh) 1.4+ for the monorepo's install/dev scripts.
+- **The Mistral Vibe CLI installed** so that `vibe` and `vibe-acp` are on `PATH`, signed in (run
+  `vibe` once). The app detects a missing CLI and points you at the guide instead of failing quietly.
+- **[Bun](https://bun.sh) 1.4+** — only to build or run from source.
 
-## Commands
+## Install
+
+Grab the artifact for your platform from the
+**[latest release](https://github.com/AlwinsonTGM/Better-Vibe/releases/latest)**.
+
+| Platform | Download | Notes |
+|---|---|---|
+| Windows x64 | [`Better-Vibe-x64.exe`](https://github.com/AlwinsonTGM/Better-Vibe/releases/latest/download/Better-Vibe-x64.exe) | NSIS, one-click, per-user install (no admin). Unsigned, so SmartScreen shows "unknown publisher": **More info → Run anyway**. |
+| Linux x64 | [`Better-Vibe.AppImage`](https://github.com/AlwinsonTGM/Better-Vibe/releases/latest/download/Better-Vibe.AppImage) · [`Better-Vibe.deb`](https://github.com/AlwinsonTGM/Better-Vibe/releases/latest/download/Better-Vibe.deb) | `chmod +x` the AppImage and run it, or `sudo apt install ./Better-Vibe.deb`. |
+| macOS arm64 | [`Better-Vibe-arm64.dmg`](https://github.com/AlwinsonTGM/Better-Vibe/releases/latest/download/Better-Vibe-arm64.dmg) | Unsigned, so Gatekeeper blocks the first launch. Open it once with **right-click → Open**, or clear the quarantine flag first: `xattr -dr com.apple.quarantine /Applications/Better-Vibe.app`. |
+
+No signing credentials exist for this project yet, so all three platforms ship unsigned; the notes
+above are the whole workaround. The release notes repeat them.
+
+## Updates
+
+Packaged builds check GitHub Releases on launch and every four hours, download in the background,
+and show a chip at the bottom of the sidebar once the download is ready. Click it to restart into
+the new version; ignore it and the update installs the next time you quit. Nothing restarts under
+you.
+
+The Windows (NSIS) and Linux (AppImage) builds self-update; a `.deb` install defers to your package
+manager, and re-downloading a `.dmg` is the fallback whenever an in-place install does not take. The
+whole chain — packaged build, stub feed, download, chip — was verified on Windows for this release.
+
+## What this app does with your Mistral access
+
+- **Vibe holds the credentials.** The app never asks you for a key and never stores one. The only
+  thing it asks Mistral for itself is the plan badge beside your account: it **reads the key Vibe
+  stored, uses it for one request, and never stores, logs or transmits it**.
+- **`vibe-acp` is the only model path.** Inference happens inside Vibe, which keeps your usage on
+  the **Vibe allowance** rather than the (much smaller) API pool. The app never points anything at
+  `api.mistral.ai` for inference, and it offers no field to paste an API key into — there is nothing
+  to "optimise" here.
+- The reasoning behind these claims, clause by clause, is in
+  [`docs/research/mistral-tos-api-compliance.md`](docs/research/mistral-tos-api-compliance.md). It is
+  research, not a legal opinion.
+
+## Legal
+
+- **GPL-3.0** — see [`LICENSE`](LICENSE).
+- Third-party code and its licences: [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md). The shell is
+  vendored from [vibe-mistro](https://github.com/abdullahatrash/vibe-mistro) (MIT); the visual design
+  and motion engine are adapted from [Obsidian Prism](https://github.com/RMvdesi/obsidian-prism)
+  (GPL-3.0-only), with the donor's attribution terms preserved under
+  [`docs/licenses/obsidian-prism/`](docs/licenses/obsidian-prism/).
+- Mistral, Vibe and the Mistral name are trademarks of Mistral AI. This project is not affiliated
+  with, endorsed by or sponsored by Mistral AI.
+
+## Development
+
+Bun-workspaces monorepo: the app is `apps/desktop`, the marketing page `apps/web`. Read
+[`AGENTS.md`](AGENTS.md) before changing anything, and
+[`docs/specs/prism-v1.md`](docs/specs/prism-v1.md) before changing anything visual.
 
 ```bash
-bun install        # once (postinstall fixes node-pty perms — never --ignore-scripts)
-bun dev            # electron-vite dev: the app with HMR
-bun run typecheck  # tsc (main + renderer) and astro check (apps/web)
-bun run build      # electron-vite production build + the static marketing page
-bun run test       # vitest (apps/desktop)
-bun run lint       # eslint + the theme-token check
-bun run dist       # electron-builder (macOS targets as vendored; Windows not wired yet)
+bun install && bun run dev          # the app with HMR
+bun run typecheck && bun run build  # the gates
+bun run test                        # vitest (apps/desktop)
+bun run lint                        # eslint + the theme-token check
+bun run test:e2e                    # Playwright against the BUILT app (build first)
+bun run dist:win                    # packaged Windows build (also dist / dist:linux)
 ```
-
-## Layout
 
 ```text
 apps/desktop        the Electron app — main / preload / renderer (React 19, Tailwind 4)
 apps/web            the marketing page (Astro)
-docs/               specs, research, ADRs, and the vendored upstream docs
-  specs/prism-v1.md the v1 spec: settled decisions, done bar, facts
-  adr/              architecture decisions inherited with the vendored shell
-  vendor/           upstream vibe-mistro docs, unmodified
+docs/specs          the wave specs (prism-v1…v4)
+docs/research       the protocol and ToS research the claims above rest on
+docs/screenshots    the gallery above, produced by the capture spec
+docs/adr            architecture decisions inherited with the vendored shell
+docs/vendor         upstream vibe-mistro docs, unmodified
 ```
 
 ## Status
 
-`v1` is in progress on `feature/prism-v1`: theme system, context vial and the periodic model
-picker land on top of this shell. See [docs/specs/prism-v1.md](docs/specs/prism-v1.md).
-
-## Licence
-
-GPL-3.0 ([LICENSE](LICENSE)). The shell is vendored from
-[vibe-mistro](https://github.com/abdullahatrash/vibe-mistro) (MIT); the visual donors are
-credited in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+**1.0.0 shipped.** The Prism waves (theme, vial, model picker, motion, split view) are done, the
+app packages for all three platforms, self-updates on Windows and Linux, and this is the first
+release. The wave specs live in [`docs/specs/`](docs/specs/).

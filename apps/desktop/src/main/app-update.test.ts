@@ -184,7 +184,9 @@ describe('describeUpdateCheck', () => {
   it('points at the sidebar chip while a download is in flight', () => {
     const copy = describeUpdateCheck(at('downloading', '0.2.0'), '0.1.2', 'V')
     expect(copy.message).toContain('0.2.0')
-    expect(copy.detail).toContain('chip')
+    // Names the chip by the label it actually carries (`updateReadyParts`'s eyebrow),
+    // so the dialog and the sidebar band cannot drift apart.
+    expect(copy.detail).toContain('"Update ready" chip')
   })
 
   it('surfaces the check error, never silently', () => {
