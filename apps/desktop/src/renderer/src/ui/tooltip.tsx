@@ -1,12 +1,13 @@
 import type { ComponentProps, JSX } from 'react'
 import { Tooltip as BaseTooltip } from '@base-ui/react/tooltip'
+import { Glass } from 'glisse'
 import { cn } from '../lib/utils'
 
 /**
  * A hover/focus tooltip over base-ui's Tooltip. `TooltipProvider` shares delay
- * across a subtree (mount once near the app root). The content is a dark inverted
- * chip (`--text` bg / `--bg` fg) — shadcn's `bg-foreground text-background`,
- * re-expressed on our tokens.
+ * across a subtree (mount once near the app root). The content is a small Liquid Glass
+ * chip (glisse material on base-ui's own popup element, so its portal/positioning/role
+ * are untouched) with the theme's ink on it.
  */
 export function TooltipProvider({
   delay = 300,
@@ -42,8 +43,9 @@ export function TooltipContent({
       >
         <BaseTooltip.Popup
           data-slot="tooltip-content"
+          render={<Glass variant="regular" />}
           className={cn(
-            'z-50 w-fit max-w-xs rounded-sm bg-foreground px-2 py-1 text-xs text-background shadow-md',
+            'z-50 w-fit max-w-xs rounded-sm px-2 py-1 text-xs text-foreground',
             className,
           )}
           {...props}

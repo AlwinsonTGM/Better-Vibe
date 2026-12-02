@@ -605,7 +605,7 @@ export function ChangesPanel({
               value={guardBranchName}
               onChange={(e) => setGuardBranchName(e.target.value)}
               disabled={guardWorking}
-              className="text-[13px]"
+              size="sm"
             />
             {guardError && (
               <p className="text-[11px] text-destructive" role="alert">

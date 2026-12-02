@@ -37,12 +37,12 @@ test('seeded profile: sidebar lists the persisted Workspace and its Thread', asy
   const userData = await seedProfile({ thread: true })
   const { app, page } = await launch(userData)
   try {
-    await expect(page.getByText('seeded-project')).toBeVisible()
+    await expect(page.locator('aside').first().getByText('seeded-project')).toBeVisible()
     // Expanding the project is SAFE: the header row is the fold trigger and
     // folding is peek-only — it never connects. But do NOT click the thread row
     // itself: since #203 that auto-continues, which would spawn a real
     // `vibe-acp` here.
-    await page.getByText('seeded-project').click()
+    await page.locator('aside').first().getByText('seeded-project').click()
     await expect(page.getByText('Sum two numbers')).toBeVisible()
     // Settle: confirm the fold HOLDS open (a transient auto-wait pass right after
     // the click would mask a state reset re-collapsing the project).

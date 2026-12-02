@@ -36,7 +36,7 @@ interface FakeLogEntry {
 
 /** Connect the seeded project via the sidebar ＋ — the flow the live smoke suite uses. */
 async function connectDraft(page: import('@playwright/test').Page): Promise<void> {
-  await page.getByText('seeded-project').hover()
+  await page.locator('aside').first().getByText('seeded-project').hover()
   await page.getByLabel('New thread in seeded-project').click()
   await expect(page.getByText('connected')).toBeVisible()
   await expect(page.getByRole('textbox', { name: 'Ask anything…' })).toBeVisible()

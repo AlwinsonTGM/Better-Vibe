@@ -1,20 +1,22 @@
 import type { ComponentProps, JSX, ReactNode } from 'react'
 import { Dialog as BaseDialog } from '@base-ui/react/dialog'
+import { Glass } from 'glisse'
 import { cn } from '../lib/utils'
 
 /**
  * A right-edge slide-over "Sheet" over base-ui's Dialog (#193, ADR-0013 decision 1),
  * copy-adapted from t3code's `ui/sheet.tsx` onto OUR tokens + base-ui@1.6.0. It presents
  * the side panel's content on narrow windows (≤980px): a dimmed + blurred backdrop with
- * the panel sliding in from the right; Esc / outside-click close it. The SAME content
- * renders inline on wide windows — this is only the narrow presentation shell.
+ * the glass panel sliding in from the right; Esc / outside-click close it. The SAME
+ * content renders inline on wide windows — this is only the narrow presentation shell.
  *
  * base-ui differences from t3code's newer version: our 1.6.0 already ships
  * `Dialog.Viewport` (the flex container that pins the popup to an edge), so the structure
  * mirrors t3code's — Portal → Backdrop → Viewport → Popup — rather than needing a fallback.
- * We drop t3code's shadcn colour tokens (`bg-popover`, `bg-background/60`) for ours
- * (`bg-card`, `bg-black/40`), and keep only the parts we use (no header/footer/title
- * helpers — the panel brings its own chrome).
+ * The panel is glisse's Liquid Glass material on base-ui's own popup element
+ * (`render={<Glass variant="regular" />}`): the material's tint, frost and lit rim replace
+ * the `--card` fill and the 1px `--border` seam, which a glass edge would double. We keep
+ * only the parts we use (no header/footer/title helpers — the panel brings its own chrome).
  */
 export const Sheet = BaseDialog.Root
 
@@ -48,9 +50,10 @@ export function SheetPopup({
       >
         <BaseDialog.Popup
           data-slot="sheet-popup"
+          render={<Glass variant="regular" />}
           className={cn(
             'relative flex h-full min-h-0 w-[min(42vw,28rem)] min-w-80 max-w-[28rem] flex-col overflow-hidden',
-            'border-l border-border bg-card text-foreground shadow-lg outline-none',
+            'text-foreground outline-none',
             'transition-[opacity,translate] duration-200 ease-in-out',
             'data-ending-style:translate-x-8 data-ending-style:opacity-0',
             'data-starting-style:translate-x-8 data-starting-style:opacity-0',

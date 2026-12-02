@@ -46,7 +46,7 @@ test('capture the app stills', async () => {
 
     // The flagship conversation: one scripted turn, settled (the reply is on screen
     // and the turn's own Stop control is gone).
-    await page.getByText('seeded-project').hover()
+    await page.locator('aside').first().getByText('seeded-project').hover()
     await page.getByLabel('New thread in seeded-project').click()
     await expect(page.getByText('connected')).toBeVisible()
     const composer = page.getByRole('textbox', { name: 'Ask anything…' })

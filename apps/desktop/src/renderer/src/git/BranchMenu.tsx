@@ -154,7 +154,8 @@ export function BranchMenu({
             onChange={(e) => setNewName(e.target.value)}
             placeholder="New branch name"
             disabled={busy || busyOp}
-            className="h-8 min-w-0 flex-1 text-[13px]"
+            size="sm"
+            className="min-w-0 flex-1"
             onKeyDown={(e) => {
               if (e.key === 'Enter') {
                 e.preventDefault()

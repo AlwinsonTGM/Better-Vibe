@@ -291,7 +291,8 @@ export function BotFormView({
         {editing && (
           <Button
             variant="ghost"
-            className="mr-auto text-destructive hover:bg-destructive/10"
+            destructive
+            className="mr-auto"
             onClick={() => setConfirmDeleteOpen(true)}
           >
             <Trash2 className="size-3.5" aria-hidden />

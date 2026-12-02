@@ -543,12 +543,13 @@ export function Composer({
     // viewport's — with the sidebar + side panel open the chat column narrows while
     // the window stays wide, so viewport breakpoints would never fire.
     <div className="conv-measure @container">
-      {/* shadow-xs: a lighter lift than the Card default — the composer sits over the
-          transcript, so the full shadow-sm read as a heavy smudge under it. */}
+      {/* The card is glisse glass now: its unlayered background-color/box-shadow
+          outrank Tailwind utilities, so the drag-over highlight uses an outline
+          (which glisse never touches) — the drop zone still reads at a glance. */}
       <Card
         className={cn(
-          'gap-0 p-0 shadow-xs transition-colors',
-          isDraggingFiles && 'border-primary bg-primary/10',
+          'gap-0 p-0 transition-colors',
+          isDraggingFiles && 'outline-2 -outline-offset-2 outline-primary',
         )}
         onDragEnter={onDragEnter}
         onDragOver={onDragOver}

@@ -1,13 +1,15 @@
 import type { ComponentProps, JSX } from 'react'
 import { Popover as BasePopover } from '@base-ui/react/popover'
+import { Glass } from 'glisse'
 import { cn } from '../lib/utils'
 import { menuSurfaceClass } from './menu-styles'
 
 /**
  * A floating popover over base-ui's Popover, wrapped Portal→Positioner→Popup like
- * our Menu. shadcn's `cn-popover-content` token becomes real utilities: a `--panel`
- * surface, `--border`, `rounded-md`, shadow. Positioner props (`side`/`align`/
- * offsets) are surfaced on the content for callers.
+ * our Menu. The popup is the glisse Liquid Glass surface — base-ui's `render` swaps its
+ * div for a `Glass`, so the panel keeps base-ui's role/focus/portal behaviour while
+ * wearing the material (`menuSurfaceClass` is the shared layout seam). Positioner props
+ * (`side`/`align`/offsets) are surfaced on the content for callers.
  */
 export const Popover = BasePopover.Root
 export const PopoverTrigger = BasePopover.Trigger
@@ -35,6 +37,7 @@ export function PopoverContent({
       >
         <BasePopover.Popup
           data-slot="popover-content"
+          render={<Glass variant="regular" />}
           className={cn('z-50 w-72 p-4', menuSurfaceClass, className)}
           {...props}
         />

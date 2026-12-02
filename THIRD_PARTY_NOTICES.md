@@ -99,6 +99,7 @@ package's own `license` field and cross-checked against `bun.lock` (verified
 | `lexical` | 0.46.0 | MIT |
 | `chokidar` | 5.0.0 | MIT |
 | `electron-updater` | 6.8.11 | MIT |
+| `glisse` | 1.0.2 | MIT |
 | `@lydell/node-pty` and its six `@lydell/node-pty-<platform>-<arch>` prebuilds | 1.2.0-beta.12 | MIT |
 
 All permissive and GPL-3.0-compatible; nothing here is modified, and each package

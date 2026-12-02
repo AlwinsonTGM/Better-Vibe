@@ -38,11 +38,14 @@ export function QuickActions({
         </p>
       )}
       {view.primary && (
-        <div className="flex w-full items-stretch gap-px overflow-hidden rounded-md">
+        /* Two glass buttons, side by side with their own rounded pills — the
+           liquid-glass material takes its shape from border-radius (glisse
+           rule), so the old glued `rounded-none` strip would fight it. */
+        <div className="flex w-full items-stretch gap-1">
           <Button
             type="button"
             size="sm"
-            className="min-w-0 flex-1 rounded-none"
+            className="min-w-0 flex-1"
             onClick={() => view.primary && onRun(view.primary.kind)}
             disabled={disabled}
           >
@@ -56,7 +59,7 @@ export function QuickActions({
                   <Button
                     type="button"
                     size="sm"
-                    className="shrink-0 rounded-none px-1.5"
+                    className="shrink-0 px-1.5"
                     disabled={disabled}
                     aria-label="More git actions"
                   />

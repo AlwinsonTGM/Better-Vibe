@@ -23,7 +23,7 @@ async function establishConversation(page: Page): Promise<{
   // one that acts; after the legacy header retires, `first()` is the chrome bar's.
   const expand = page.getByRole('button', { name: 'Expand sidebar' }).first()
   if ((await expand.count()) > 0) await expand.click()
-  await page.getByText('seeded-project').hover()
+  await page.locator('aside').first().getByText('seeded-project').hover()
   await page.getByLabel('New thread in seeded-project').click()
   await expect(page.getByText('connected')).toBeVisible()
 

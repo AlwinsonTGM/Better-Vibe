@@ -1541,11 +1541,23 @@ export function App(): JSX.Element {
 
   return (
     <div
-      className="flex h-screen flex-col bg-background text-foreground"
+      className="relative z-0 flex h-screen flex-col bg-background text-foreground"
       // The app canvas is the surface the Prism key-light wash is painted on
       // (theme/prism-surfaces.css); it is a no-op until a palette is armed.
       data-prism-surface="canvas"
     >
+      {/* The liquid-glass wave's residual aurora (theme/liquid-glass.css): one
+          dimmed spectrum wash under EVERY view, so the hero → thread transition
+          keeps a single light instead of cutting to bare canvas, and glass
+          surfaces anywhere in the app always have something worth bending.
+          The root's `relative z-0` makes it the stacking context, so the
+          aurora's negative z sits it over the canvas paint but under all
+          content. */}
+      <div
+        aria-hidden
+        data-glisse-backdrop=""
+        className="liquid-aurora liquid-aurora--canvas pointer-events-none absolute inset-0 -z-10"
+      />
       {/* ═══ ONE top strip (V6) ═════════════════════════════════════════════════════
           The frameless window's chrome bar (chrome/ChromeBar.tsx) is now the app's
           only header: V1's bar, fed the sidebar toggle, the nav-history pair and the

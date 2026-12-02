@@ -147,7 +147,7 @@ function HeroRoot({ children }: { children: React.ReactNode }): JSX.Element {
         data-glisse-backdrop=""
         className="liquid-aurora pointer-events-none absolute inset-0"
       />
-      <div className="relative ml-[clamp(40px,26%,420px)] flex h-full w-[min(680px,58%)] flex-col justify-center gap-6 pb-[6vh]">
+      <div className="relative ml-[clamp(40px,12%,200px)] flex h-full w-[min(720px,62%)] flex-col justify-center gap-6 pb-[6vh]">
         {children}
       </div>
     </div>
@@ -156,7 +156,7 @@ function HeroRoot({ children }: { children: React.ReactNode }): JSX.Element {
 
 /** The liquid-glass Mistral mark, hero-sized. */
 function HeroMark(): JSX.Element {
-  return <Logo size={56} />
+  return <Logo size={96} />
 }
 
 /** The time-of-day greeting line ("Late night", per the reference). */
@@ -238,6 +238,7 @@ function HeroComposer({
             aria-label="Send message"
             disabled={!text.trim()}
             onClick={submit}
+            className={text.trim() ? undefined : 'opacity-35'}
           />
         </div>
       </Glass>

@@ -221,7 +221,7 @@ function RoutineListRow({
           <Button
             variant="ghost"
             size="icon-sm"
-            className="text-destructive hover:bg-destructive/10"
+            destructive
             aria-label={`Delete ${row.routine.name}`}
             title="Delete"
             disabled={busy}

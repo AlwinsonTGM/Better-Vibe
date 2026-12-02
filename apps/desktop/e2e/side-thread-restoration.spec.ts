@@ -82,7 +82,7 @@ test('restart restores only valid durable Side placement and lazily resumes its 
   const first = await launch(userData, fakeEnv(firstLog))
   let durableThreadId: string
   try {
-    await first.page.getByText('seeded-project').hover()
+    await first.page.locator('aside').first().getByText('seeded-project').hover()
     await first.page.getByLabel('New thread in seeded-project').click()
     await expect(first.page.getByText('connected')).toBeVisible()
     const primaryComposer = first.page.getByRole('textbox', { name: 'Ask anything…' })
@@ -152,7 +152,7 @@ test('restart restores only valid durable Side placement and lazily resumes its 
     // Reading metadata and reconciling local placement is process-free.
     expect(await readFakeLog(secondLog)).toEqual([])
 
-    await second.page.getByText('seeded-project').hover()
+    await second.page.locator('aside').first().getByText('seeded-project').hover()
     await second.page.getByLabel('New thread in seeded-project').click()
     await expect(second.page.getByText('connected')).toBeVisible()
 

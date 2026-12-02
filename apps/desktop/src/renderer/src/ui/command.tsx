@@ -1,6 +1,7 @@
 import type { ComponentProps, JSX, ReactNode } from 'react'
 import { Autocomplete as BaseAutocomplete } from '@base-ui/react/autocomplete'
 import { Dialog as BaseDialog } from '@base-ui/react/dialog'
+import { Glass } from 'glisse'
 import { Search } from 'lucide-react'
 import { cn } from '../lib/utils'
 
@@ -18,8 +19,11 @@ import { cn } from '../lib/utils'
 export const CommandDialog = BaseDialog.Root
 
 /**
- * The palette's modal chrome: dimming backdrop + a top-anchored panel (10vh down,
- * not centred — palettes hang from the top so the list can grow without jumping).
+ * The palette's modal chrome: dimming backdrop + a top-anchored Liquid Glass panel (10vh
+ * down, not centred — palettes hang from the top so the list can grow without jumping).
+ * base-ui's `render` makes the popup element glisse's `Glass`, so the material (tint,
+ * frost, lit rim, live-page bend) rides on base-ui's own popup; the rows inside keep
+ * their own highlight behaviour.
  */
 export function CommandDialogPopup({
   className,
@@ -35,8 +39,9 @@ export function CommandDialogPopup({
       <div className="pointer-events-none fixed inset-0 z-50 flex flex-col items-center px-4 py-[10vh]">
         <BaseDialog.Popup
           data-slot="command-dialog-popup"
+          render={<Glass variant="regular" />}
           className={cn(
-            'pointer-events-auto flex max-h-[min(28rem,70vh)] w-full max-w-xl flex-col overflow-hidden rounded-2xl border border-border bg-card text-foreground shadow-lg outline-none',
+            'pointer-events-auto flex max-h-[min(28rem,70vh)] w-full max-w-xl flex-col overflow-hidden rounded-2xl text-foreground outline-none',
             className,
           )}
           {...props}

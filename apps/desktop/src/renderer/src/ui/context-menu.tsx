@@ -1,14 +1,16 @@
 import type { ComponentProps, JSX } from 'react'
 import { ContextMenu as BaseContextMenu } from '@base-ui/react/context-menu'
+import { Glass } from 'glisse'
 import { cn } from '../lib/utils'
 import { menuItemClass, menuSurfaceClass } from './menu-styles'
 
 /**
  * A right-click context menu over base-ui's ContextMenu primitive (#193). It shares the
- * Menu popup/item parts, so it wears the SAME brand styling as {@link './menu'} — rounded
- * `--panel` surface, `--border`, an accent-tinted highlight — but opens at the cursor on
- * contextmenu / long-press instead of from a trigger button. Used for the side-panel tab
- * strip's per-tab actions (Close / Close others / Close to the right).
+ * Menu popup/item parts, so it wears the SAME Liquid Glass styling as {@link './menu'} —
+ * a glisse `Glass` popup surface (the material + lit rim + live-page bend) with an
+ * accent-tinted highlight row — but opens at the cursor on contextmenu / long-press
+ * instead of from a trigger button. Used for the side-panel tab strip's per-tab actions
+ * (Close / Close others / Close to the right).
  *
  *   <ContextMenu>
  *     <ContextMenuTrigger render={<div … />} />
@@ -20,7 +22,7 @@ import { menuItemClass, menuSurfaceClass } from './menu-styles'
 export const ContextMenu = BaseContextMenu.Root
 export const ContextMenuTrigger = BaseContextMenu.Trigger
 
-/** The popup surface, wrapped in Portal + Positioner (portals to <body>, correct in Electron). */
+/** The glass popup surface, wrapped in Portal + Positioner (portals to <body>, correct in Electron). */
 export function ContextMenuContent({
   className,
   ...props
@@ -28,7 +30,11 @@ export function ContextMenuContent({
   return (
     <BaseContextMenu.Portal>
       <BaseContextMenu.Positioner className="z-50">
-        <BaseContextMenu.Popup className={cn('min-w-40 p-1', menuSurfaceClass, className)} {...props} />
+        <BaseContextMenu.Popup
+          render={<Glass variant="regular" />}
+          className={cn('min-w-40 p-1', menuSurfaceClass, className)}
+          {...props}
+        />
       </BaseContextMenu.Positioner>
     </BaseContextMenu.Portal>
   )

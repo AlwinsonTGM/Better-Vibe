@@ -2,16 +2,18 @@ import type { ComponentProps, JSX } from 'react'
 import { cn } from '../lib/utils'
 
 /**
- * The side-panel container (git "Review" panel, expanded views). App-specific — a
- * `--panel` (white) surface with a leading `--border` divider, filling its column.
- * The Header/Title/Content parts give a consistent panel chrome; Content scrolls.
+ * The side-panel container (git "Review" panel, expanded views). App-specific —
+ * the liquid-glass wave's material (`lg-glass`: bridge tint + frost over the
+ * app-canvas aurora), keeping the leading `--border` divider, filling its
+ * column. The Header/Title/Content parts give a consistent panel chrome;
+ * Content scrolls.
  */
 export function Panel({ className, ...props }: ComponentProps<'div'>): JSX.Element {
   return (
     <div
       data-slot="panel"
       className={cn(
-        'flex h-full min-h-0 flex-col border-l border-border bg-card text-foreground',
+        'flex h-full min-h-0 flex-col border-l border-border text-foreground lg-glass',
         className,
       )}
       {...props}

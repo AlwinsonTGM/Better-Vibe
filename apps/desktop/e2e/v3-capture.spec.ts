@@ -31,7 +31,7 @@ test('capture v3 stills for the vision pass', async () => {
 
     // A settled conversation on the flagship quadrant, then a split with one turn done
     // so both columns hold real content and the new drag seam is on screen.
-    await page.getByText('seeded-project').hover()
+    await page.locator('aside').first().getByText('seeded-project').hover()
     await page.getByLabel('New thread in seeded-project').click()
     await expect(page.getByText('connected')).toBeVisible()
     const composer = page.getByRole('textbox', { name: 'Ask anything…' })

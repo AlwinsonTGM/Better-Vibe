@@ -266,7 +266,11 @@ export function Shell({
         // there, so the width animation still pushes the outlet exactly as it always has.
         style={{ width: hidden ? 0 : width, marginRight: overlay ? -width : 0 }}
         // The sidebar is one of the shell's two Prism surfaces (theme/prism-surfaces.css):
-        // it takes the fixed 172° key-light wash and its etched outside seam.
+        // it takes the fixed 172° key-light wash and its etched outside seam, and
+        // its OPAQUE quadrant tone is the theme system's contract (prism-theme e2e
+        // pins the painted background per quadrant — T1's faceted look lives here),
+        // so the liquid-glass material deliberately does NOT take it. Glass carries
+        // the rest of the shell: the chrome bar, the side panel, cards, popovers.
         data-prism-surface="sidebar"
         className={cn(
           'flex flex-none overflow-hidden border-border bg-sidebar transition-[width,margin-right] duration-200',

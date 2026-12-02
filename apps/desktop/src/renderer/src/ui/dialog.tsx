@@ -1,14 +1,17 @@
 import type { ComponentProps, JSX } from 'react'
 import { Dialog as BaseDialog } from '@base-ui/react/dialog'
+import { Glass } from 'glisse'
 import { X } from 'lucide-react'
 import { cn } from '../lib/utils'
 import { IconButton } from './icon-button'
 
 /**
  * A modal dialog over base-ui's Dialog (Root/Trigger/Portal/Backdrop/Popup/Title/…).
- * shadcn's `cn-dialog-*` structural tokens are replaced with real utilities on our
- * tokens: a dimming backdrop, a centred `--panel` card at `rounded-2xl` (20px), and
- * a ghost close button in the corner.
+ * The panel is a raised Liquid Glass card — glisse's material on base-ui's own popup
+ * element (`render={<Glass variant="regular" />}`), so the scrim, role, focus trap and
+ * close semantics stay base-ui's — at `rounded-2xl` (20px), with a ghost close button in
+ * the corner. The dimming backdrop is unchanged: the glass frosts the scrim with the page
+ * behind it, which is what keeps body text readable on the tint.
  */
 export const Dialog = BaseDialog.Root
 export const DialogTrigger = BaseDialog.Trigger
@@ -32,6 +35,7 @@ export function DialogContent({
   className,
   children,
   showCloseButton = true,
+  style,
   ...props
 }: ComponentProps<typeof BaseDialog.Popup> & {
   showCloseButton?: boolean
@@ -41,11 +45,19 @@ export function DialogContent({
       <DialogBackdrop />
       <BaseDialog.Popup
         data-slot="dialog-content"
+        render={<Glass variant="regular" />}
         className={cn(
-          'fixed top-1/2 left-1/2 z-50 w-full max-w-lg -translate-x-1/2 -translate-y-1/2 rounded-2xl border border-border bg-card p-6 text-foreground shadow-lg outline-none',
+          'top-1/2 left-1/2 z-50 w-full max-w-lg -translate-x-1/2 -translate-y-1/2 rounded-2xl p-6 text-foreground outline-none',
           className,
         )}
         {...props}
+        style={{
+          // glisse's `.lg-glass` declares `position: relative` in an unlayered rule, which
+          // outranks Tailwind's layered `fixed` utility, so the panel takes its fixed
+          // centring from inline style (the one property the material claims).
+          position: 'fixed',
+          ...style,
+        }}
       >
         {children}
         {showCloseButton && (

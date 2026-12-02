@@ -8,10 +8,12 @@ import type { JSX } from 'react'
  * brand assets): a 5.5×5-unit brick wall, each brick 1×1 with half-unit offsets,
  * 26 bricks total — 16 carry the flame ramp (one official colour per row:
  * #FFD800 → #FFAF00 → #FF8205 → #FA500F → #E10500) and 10 are the mark's dark
- * negatives that complete the M's silhouette. The glass treatment is ours:
- * per-brick translucent colour with a white rim, one specular wash across the
- * whole mark (clipped to the bricks), a smoked-glass shadow, and the flame glow
- * behind. Inline SVG so it scales crisply and adds no bundle image.
+ * negatives that complete the M's silhouette. The glass treatment is ours, tuned
+ * through the GLM vision pass: per-brick translucent colour, a bright lit rim on
+ * EVERY brick (the smoked negatives are dark glass cells edged in light, so the
+ * silhouette holds on any canvas), one specular wash swept across the whole
+ * mark plus a counter-shade for depth (clipped to the bricks), and a two-stage
+ * flame bloom behind. Inline SVG so it scales crisply and adds no bundle image.
  *
  * `size` is the mark's HEIGHT in px (width follows the 1.1 : 1 aspect).
  */
@@ -39,26 +41,39 @@ export function Logo({ size = 30 }: { size?: number }): JSX.Element {
           ] as const
         ).map(([id, color]) => (
           <linearGradient key={id} id={id} x1="0" y1="0" x2="0.55" y2="1">
-            <stop offset="0" stopColor="#ffffff" stopOpacity="0.45" />
-            <stop offset="0.22" stopColor={color} stopOpacity="0.95" />
+            <stop offset="0" stopColor="#ffffff" stopOpacity="0.5" />
+            <stop offset="0.25" stopColor={color} stopOpacity="0.95" />
             <stop offset="1" stopColor={color} />
           </linearGradient>
         ))}
         {/* The specular wash: one light source (upper-left, the Prism key
             light's own 172°) swept across the whole mark, clipped to the bricks
             so it reads as one pane of glass, not 26 stickers. */}
-        <linearGradient id="g-sheen" x1="0.1" y1="0" x2="0.75" y2="1">
-          <stop offset="0" stopColor="#ffffff" stopOpacity="0.5" />
-          <stop offset="0.4" stopColor="#ffffff" stopOpacity="0.08" />
+        <linearGradient id="g-sheen" x1="0.05" y1="0" x2="0.8" y2="1">
+          <stop offset="0" stopColor="#ffffff" stopOpacity="0.55" />
+          <stop offset="0.45" stopColor="#ffffff" stopOpacity="0.07" />
           <stop offset="1" stopColor="#ffffff" stopOpacity="0" />
         </linearGradient>
-        {/* The flame glow behind the mark, fading out radially. */}
-        <radialGradient id="g-glow" cx="0.5" cy="0.5" r="0.5">
-          <stop offset="0" stopColor="#FA500F" stopOpacity="0.32" />
-          <stop offset="0.55" stopColor="#FA500F" stopOpacity="0.12" />
+        {/* The counter-shade: glass is thick at the bottom — a dark base swept
+            up from below gives each brick depth without per-brick shadows. */}
+        <linearGradient id="g-depth" x1="0" y1="1" x2="0.4" y2="0">
+          <stop offset="0" stopColor="#180d08" stopOpacity="0.35" />
+          <stop offset="0.5" stopColor="#180d08" stopOpacity="0.08" />
+          <stop offset="1" stopColor="#180d08" stopOpacity="0" />
+        </linearGradient>
+        {/* The flame bloom behind the mark, two stages: a tight bright core and
+            a wide soft halo, both fading radially. */}
+        <radialGradient id="g-glow-tight" cx="0.5" cy="0.5" r="0.5">
+          <stop offset="0" stopColor="#FA500F" stopOpacity="0.4" />
+          <stop offset="0.6" stopColor="#FA500F" stopOpacity="0.14" />
           <stop offset="1" stopColor="#FA500F" stopOpacity="0" />
         </radialGradient>
-        {/* Every brick, as one clip: the wash above pours only over glass. */}
+        <radialGradient id="g-glow-wide" cx="0.5" cy="0.5" r="0.5">
+          <stop offset="0" stopColor="#FA500F" stopOpacity="0.16" />
+          <stop offset="0.55" stopColor="#FA500F" stopOpacity="0.05" />
+          <stop offset="1" stopColor="#FA500F" stopOpacity="0" />
+        </radialGradient>
+        {/* Every brick, as one clip: the washes above pour only over glass. */}
         <clipPath id="clip-bricks">
           {BRICKS.map(([x, y], i) => (
             <rect key={i} x={x} y={y} width="1" height="1" rx="0.16" />
@@ -66,12 +81,17 @@ export function Logo({ size = 30 }: { size?: number }): JSX.Element {
         </clipPath>
       </defs>
 
-      {/* Glow, drawn in a generous pad around the mark. */}
-      <rect x="-1.5" y="-1.5" width="8.5" height="8" fill="url(#g-glow)" />
+      {/* The bloom, in a generous pad around the mark: wide halo first, tight
+          core on top of it. */}
+      <rect x="-2.5" y="-2.5" width="10.5" height="10" fill="url(#g-glow-wide)" />
+      <rect x="-1.5" y="-1.5" width="8.5" height="8" fill="url(#g-glow-tight)" />
 
-      {/* The glass itself. The group's drop shadow is what floats the pane off
-          the canvas; per-brick strokes are the lit rim of each glass cell. */}
-      <g filter="drop-shadow(0 0.07px 0.09px rgba(0, 0, 0, 0.38))">
+      {/* The glass itself. The group's drop shadow floats the pane off the
+          canvas; each brick's stroke is its lit rim — the smoked negatives get
+          the SAME bright rim as the flame bricks, so the full M silhouette holds
+          even where the dark cells sit on a dark canvas (vision pass: the
+          invisible-negatives read broke the mark). */}
+      <g filter="drop-shadow(0 0.07px 0.1px rgba(0, 0, 0, 0.4))">
         {BRICKS.map(([x, y, kind], i) =>
           kind === 'smoke' ? (
             <rect
@@ -81,10 +101,10 @@ export function Logo({ size = 30 }: { size?: number }): JSX.Element {
               width="1"
               height="1"
               rx="0.16"
-              fill="#0d0c10"
-              fillOpacity="0.78"
-              stroke="rgba(255, 255, 255, 0.32)"
-              strokeWidth="0.045"
+              fill="#14121a"
+              fillOpacity="0.62"
+              stroke="rgba(255, 255, 255, 0.5)"
+              strokeWidth="0.055"
             />
           ) : (
             <rect
@@ -95,18 +115,27 @@ export function Logo({ size = 30 }: { size?: number }): JSX.Element {
               height="1"
               rx="0.16"
               fill={`url(#g-row-${y})`}
-              stroke="rgba(255, 255, 255, 0.42)"
-              strokeWidth="0.045"
+              stroke="rgba(255, 255, 255, 0.55)"
+              strokeWidth="0.055"
             />
           ),
         )}
-        {/* The shared specular wash — what makes 26 bricks one pane. */}
+        {/* The shared specular wash, then the depth counter-shade — what makes
+            26 bricks one thick pane of glass. */}
         <rect
           x="0"
           y="0"
           width="5.5"
           height="5"
           fill="url(#g-sheen)"
+          clipPath="url(#clip-bricks)"
+        />
+        <rect
+          x="0"
+          y="0"
+          width="5.5"
+          height="5"
+          fill="url(#g-depth)"
           clipPath="url(#clip-bricks)"
         />
       </g>

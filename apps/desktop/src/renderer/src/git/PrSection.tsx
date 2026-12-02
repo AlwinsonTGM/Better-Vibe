@@ -156,7 +156,7 @@ export function PrSection({
             onChange={(e) => setTitle(e.target.value)}
             placeholder="PR title"
             disabled={busy || submitting}
-            className="h-8 text-[13px]"
+            size="sm"
           />
           <Textarea
             aria-label="Pull request body"

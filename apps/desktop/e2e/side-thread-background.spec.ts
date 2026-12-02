@@ -87,7 +87,7 @@ function sidebarOf(page: Page) {
 }
 
 async function establishPrimary(page: Page): Promise<Locator> {
-  await page.getByText('seeded-project').hover()
+  await page.locator('aside').first().getByText('seeded-project').hover()
   await page.getByLabel('New thread in seeded-project').click()
   await expect(page.getByText('connected')).toBeVisible()
 
@@ -147,7 +147,11 @@ test('Side Thread work survives tab, panel, and Surface lifecycle changes', asyn
   const logPath = join(userData, 'fake-agent.jsonl')
   const { app, page } = await launch(
     userData,
-    fakeEnv(logPath, { VIBE_MISTRO_FAKE_TURN_HOLD_MS: '700' }),
+    // 2000ms, not the old 700: the held turn must outlast the UI steps that
+    // assert the *Streaming* state mid-flight (the Files-surface switch). The
+    // liquid-glass pass made the renderer heavier, and 700ms no longer reliably
+    // covered it — the spinner could retire before the assertion ran.
+    fakeEnv(logPath, { VIBE_MISTRO_FAKE_TURN_HOLD_MS: '2000' }),
   )
   try {
     const sourceMessage = await establishPrimary(page)

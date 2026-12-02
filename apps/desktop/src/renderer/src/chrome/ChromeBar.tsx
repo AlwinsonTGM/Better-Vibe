@@ -189,11 +189,12 @@ export function ChromeBar({
       // macOS keeps the native traffic lights (main sets `titleBarStyle: 'hiddenInset'`),
       // so the bar pads its left edge to leave them room instead of drawing its own.
       style={platform === 'mac' ? { paddingLeft: 78 } : undefined}
-      // Smoked glass: the app canvas' tint, the fixed 172° key-light wash, and the 1px
-      // alpha border underneath (Prism `.bv-sheen` + `--bv-border`). The bar is the
-      // window's drag handle.
+      // Liquid glass: the glisse material (`lg-glass` — bridge tint, frost, lit
+      // edge) under the fixed 172° Prism key-light wash (`.bv-sheen`'s background-
+      // image composes on top of the glass tint), and the 1px alpha border under
+      // it. The bar is the window's drag handle.
       className={cn(
-        'bv-sheen relative z-40 flex h-11 flex-none items-center gap-1 border-b border-border bg-card/70 px-2',
+        'lg-glass bv-sheen relative z-40 flex h-11 flex-none items-center gap-1 border-b border-border px-2',
         '[-webkit-app-region:drag]',
       )}
     >

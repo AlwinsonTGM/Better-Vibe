@@ -45,7 +45,7 @@ test('live: connect on the fake agent, stream a turn, open the side panel', asyn
     // Connect by starting a thread in the seeded project (the sidebar ＋ —
     // hover-revealed, so hover the row first). This spawns `vibe-acp` —
     // resolved to the fake via FAKE_ENV — and lands on a connected draft.
-    await page.getByText('seeded-project').hover()
+    await page.locator('aside').first().getByText('seeded-project').hover()
     await page.getByLabel('New thread in seeded-project').click()
     await expect(page.getByText('connected')).toBeVisible()
     const composer = page.getByRole('textbox', { name: 'Ask anything…' })
@@ -116,7 +116,7 @@ test('live: two sessions side by side, each streaming its own turn (V6)', async 
   const userData = await seedProfile({ thread: false })
   const { app, page } = await launch(userData, FAKE_ENV)
   try {
-    await page.getByText('seeded-project').hover()
+    await page.locator('aside').first().getByText('seeded-project').hover()
     await page.getByLabel('New thread in seeded-project').click()
     await expect(page.getByText('connected')).toBeVisible()
 
@@ -194,7 +194,7 @@ test('live: an approval request routes to the pane that owns it (V6)', async () 
   const userData = await seedProfile({ thread: false })
   const { app, page } = await launch(userData, fakeAgentEnv({ VIBE_MISTRO_FAKE_PERMISSION_TRIGGER: '[permission]' }))
   try {
-    await page.getByText('seeded-project').hover()
+    await page.locator('aside').first().getByText('seeded-project').hover()
     await page.getByLabel('New thread in seeded-project').click()
     await expect(page.getByText('connected')).toBeVisible()
     await page.getByLabel('Split view').click()
@@ -233,7 +233,7 @@ test('live: ask about an agent Message selection in a new Side Thread', async ()
   const userData = await seedProfile({ thread: false })
   const { app, page } = await launch(userData, FAKE_ENV)
   try {
-    await page.getByText('seeded-project').hover()
+    await page.locator('aside').first().getByText('seeded-project').hover()
     await page.getByLabel('New thread in seeded-project').click()
     await expect(page.getByText('connected')).toBeVisible()
 
@@ -399,7 +399,7 @@ test('live: reopening an old thread resumes on the fake agent with history intac
   const userData = await seedProfile({ thread: true })
   const { app, page } = await launch(userData, FAKE_ENV)
   try {
-    await page.getByText('seeded-project').click()
+    await page.locator('aside').first().getByText('seeded-project').click()
     await page.getByText('Sum two numbers').click()
     await expect(page.getByText('connected')).toBeVisible()
     await expect(page.getByRole('textbox', { name: 'Ask anything…' })).toBeVisible()
@@ -415,7 +415,7 @@ test('live: terminal keeps readable colors in the built renderer', async () => {
   const userData = await seedProfile({ thread: false })
   const { app, page } = await launch(userData, FAKE_ENV)
   try {
-    await page.getByText('seeded-project').hover()
+    await page.locator('aside').first().getByText('seeded-project').hover()
     await page.getByLabel('New thread in seeded-project').click()
     await expect(page.getByText('connected')).toBeVisible()
 
@@ -447,7 +447,7 @@ test('live: opened files render numbered code rows', async () => {
   })
   const { app, page } = await launch(userData, FAKE_ENV)
   try {
-    await page.getByText('seeded-project').hover()
+    await page.locator('aside').first().getByText('seeded-project').hover()
     await page.getByLabel('New thread in seeded-project').click()
     await expect(page.getByText('connected')).toBeVisible()
 

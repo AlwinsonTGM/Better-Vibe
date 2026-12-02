@@ -1,5 +1,6 @@
 import type { ComponentProps, JSX } from 'react'
 import { Menu as BaseMenu } from '@base-ui/react/menu'
+import { Glass } from 'glisse'
 import { Check } from 'lucide-react'
 import { cn } from '../lib/utils'
 import { menuItemClass, menuSurfaceClass } from './menu-styles'
@@ -7,9 +8,10 @@ import { menuItemClass, menuSurfaceClass } from './menu-styles'
 /**
  * A small brand-styled wrapper over base-ui's Menu primitive. base-ui owns the
  * hard parts — focus management, roving keyboard nav, type-ahead, portalling,
- * outside-click/ESC dismissal — so these components only layer on the Mistral look
- * (rounded corners from the new radius scale, `--panel` surface, `--border`, an
- * accent hover tint). Compose them like the base parts:
+ * outside-click/ESC dismissal — so these components only layer on the look: the popup
+ * is a glisse Liquid Glass pane (`render={<Glass variant="regular" />}`, so the lit rim
+ * and the live-page bend run on base-ui's own popup element) and the rows keep the
+ * accent hover tint. Compose them like the base parts:
  *
  *   <Menu>
  *     <MenuTrigger render={<button …/>} />
@@ -23,7 +25,10 @@ export const MenuTrigger = BaseMenu.Trigger
 
 /**
  * The popup surface, already wrapped in Portal + Positioner (portals to <body>,
- * which is correct under Electron). `sideOffset` keeps it off the trigger.
+ * which is correct under Electron). `sideOffset` keeps it off the trigger. The glass is
+ * the popup element itself — base-ui's `render` swaps the div for a glisse `Glass`, so
+ * the surface keeps base-ui's role, focus and `data-*` state while gaining the material
+ * (see {@link menuSurfaceClass} for what the class string alone gives).
  */
 export function MenuContent({
   className,
@@ -37,7 +42,11 @@ export function MenuContent({
   return (
     <BaseMenu.Portal>
       <BaseMenu.Positioner sideOffset={sideOffset} align={align} className="z-50">
-        <BaseMenu.Popup className={cn('z-50 min-w-32 p-1', menuSurfaceClass, className)} {...props} />
+        <BaseMenu.Popup
+          render={<Glass variant="regular" />}
+          className={cn('z-50 min-w-32 p-1', menuSurfaceClass, className)}
+          {...props}
+        />
       </BaseMenu.Positioner>
     </BaseMenu.Portal>
   )

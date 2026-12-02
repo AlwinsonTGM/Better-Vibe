@@ -188,7 +188,9 @@ export function RoutineFormView({
             id={`${fieldId}-at`}
             type="time"
             aria-label="Time of day"
-            className="w-[7.5rem]"
+            // Inline width, not a utility: glisse's `.lg-input` is unlayered, so
+            // its `width: 100%` beats Tailwind classes — only a style wins.
+            style={{ width: '7.5rem' }}
             value={values.at}
             onChange={(e) => set('at', e.target.value)}
           />
@@ -375,7 +377,8 @@ export function RoutineFormView({
         {editing && (
           <Button
             variant="ghost"
-            className="mr-auto text-destructive hover:bg-destructive/10"
+            destructive
+            className="mr-auto"
             onClick={() => void onDelete(editing).then(setProblems)}
           >
             Delete routine

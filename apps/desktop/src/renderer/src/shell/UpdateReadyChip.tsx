@@ -57,10 +57,11 @@ export function UpdateReadyChip(): JSX.Element | null {
       data-prism-update-chip
       className={cn(
         'group h-auto w-full flex-none items-center justify-start gap-2.5 px-2.5 py-2 text-left',
-        'rounded-[var(--bv-v2-r-md)] border border-border bg-[var(--bv-surface-1)]',
-        'shadow-[inset_0_1px_0_var(--bv-specular-color)]',
-        'transition-colors duration-[var(--bv-dur-2)] ease-[var(--bv-ease-standard)]',
-        'hover:border-[var(--bv-primary-border)] hover:bg-[var(--bv-primary-soft)]',
+        // The v4 chip earned a Prism surface; the glass wave gives it the
+        // material instead — the tint, rim and hover come from glisse through
+        // the --lg-* bridge, which itself follows the active quadrant, so the
+        // chip still holds its look across all six palettes + light.
+        'rounded-[var(--bv-v2-r-md)]',
       )}
       onClick={() => window.api.appUpdateRestart()}
       title="Restart to apply the update (it also installs on quit)"

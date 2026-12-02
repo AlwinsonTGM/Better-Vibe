@@ -93,9 +93,11 @@ export function VialUnavailable({
           data-vial-retry
           aria-label={VIAL_RETRY_LABEL}
           title={VIAL_RETRY_HINT}
-          /* Centred in the bore, above the droplet: 60 x 137 leaves a 36 px bore, so the
-             24 px `icon-xs` box sits inside the glass with room for its focus ring. */
-          className="absolute bottom-[18%] left-1/2 -translate-x-1/2 rounded-full border border-foreground/25 bg-foreground/5 text-foreground/70 hover:border-foreground/40 hover:bg-foreground/10 hover:text-foreground focus-visible:ring-primary/50"
+          /* Centred in the bore, above the droplet: 60 x 137 leaves a 36 px bore, so
+             the 28 px glass circle (glisse's `sm` control) sits inside the glass
+             with room for its focus ring; the material and its hover come from
+             glisse — the old hand-rolled rim/tint fought it. */
+          className="absolute bottom-[18%] left-1/2 -translate-x-1/2"
           style={{
             /* The donor's glyph spring. Both vetoes collapse it upstream (see the header). */
             animation: 'bvPanelEnter var(--bv-spring-micro-duration) var(--bv-spring-micro-ease)',
