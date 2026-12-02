@@ -124,7 +124,7 @@ export function describeUpdateCheck(
       return {
         message: `${displayName} ${status.version ?? ''} is on its way`.replace('  ', ' '),
         detail:
-          'Downloading in the background. The "Update ready — Restart" chip appears at the bottom of the sidebar when it\'s done.',
+          `Downloading in the background. The "Update ready" chip appears at the bottom of the sidebar when it's done.`,
         offerRestart: false,
       }
     case 'error':
