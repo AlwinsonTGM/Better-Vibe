@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { ModelCatalogEntry, ThreadModels } from '../../../shared/ipc'
+import { deriveVialReading, formatVialTokens, vialLabel } from '../vial/vial-state'
 import {
   buildPickerModels,
   contextWindowFor,
@@ -8,6 +9,8 @@ import {
   formatContextWindow,
   orderModels,
   providerLabel,
+  resolveContextWindow,
+  type ContextWindowSource,
   type PickerModel,
 } from './catalog-merge'
 
@@ -69,6 +72,144 @@ describe('contextWindowFor', () => {
     expect(contextWindowFor(CATALOG, 'deepseek-flash')).toBe(1_048_576)
     expect(contextWindowFor(CATALOG, 'local-gemma')).toBeNull()
     expect(contextWindowFor(CATALOG, null)).toBeNull()
+  })
+})
+
+/**
+ * The ruling (P1/#21): `resolveContextWindow` is the only place a denominator is decided.
+ * Both `buildPickerModels` (the dropdown's rows) and `deriveVialReading` (the vial) call it,
+ * so these cases are the contract both surfaces inherit.
+ */
+describe('resolveContextWindow', () => {
+  it('gives the session its own window once it reports one', () => {
+    expect(resolveContextWindow(400_000, 1_048_576)).toEqual({ window: 400_000, source: 'session' })
+    // An exact match is not a cap: the session's number is still the session's.
+    expect(resolveContextWindow(1_048_576, 1_048_576)).toEqual({
+      window: 1_048_576,
+      source: 'session',
+    })
+    // No model maximum to cap with: the report stands on its own.
+    expect(resolveContextWindow(400_000, null)).toEqual({ window: 400_000, source: 'session' })
+  })
+
+  it('never inflates a model past its own SMALLER maximum — and says that is what it is', () => {
+    expect(resolveContextWindow(400_000, 262_144)).toEqual({ window: 262_144, source: 'model-max' })
+  })
+
+  it('is the model maximum before any usable session report', () => {
+    expect(resolveContextWindow(null, 1_048_576)).toEqual({
+      window: 1_048_576,
+      source: 'model-max',
+    })
+    for (const unusable of [0, -1, Number.NaN, Number.POSITIVE_INFINITY]) {
+      expect(resolveContextWindow(unusable, 1_048_576)).toEqual({
+        window: 1_048_576,
+        source: 'model-max',
+      })
+      // ...and a garbled report is not an excuse to cap a good one either.
+      expect(resolveContextWindow(400_000, unusable)).toEqual({ window: 400_000, source: 'session' })
+    }
+  })
+
+  it('claims nothing rather than a made-up denominator', () => {
+    expect(resolveContextWindow(null, null)).toEqual({ window: null, source: null })
+    expect(resolveContextWindow(0, 0)).toEqual({ window: null, source: null })
+    expect(resolveContextWindow(400_000, Number.POSITIVE_INFINITY)).toEqual({
+      window: 400_000,
+      source: 'session',
+    })
+  })
+})
+
+/**
+ * The pivot the ticket asks for: ONE vocabulary means the same `{model, sessionWindow}` pair
+ * cannot print two denominators. Each case reads the pair through BOTH surfaces — the
+ * dropdown row (`buildPickerModels`, exactly as `ModelDropdown` builds it) and the vial
+ * (`deriveVialReading`, exactly as `Conversation` feeds it: `usage.size` for the session's
+ * report, `contextWindowFor` for the active model's maximum).
+ */
+describe('a dropdown row and the vial agree on the same pair (P1/#21)', () => {
+  const SMALL_CATALOG: ModelCatalogEntry[] = [
+    ...CATALOG,
+    {
+      modelId: 'small-model',
+      aliases: [],
+      displayName: 'Small',
+      contextWindow: 262_144,
+      publisher: 'mistral',
+      reasoning: [],
+    },
+  ]
+  const SMALL_SESSION: ThreadModels = {
+    currentModelId: 'small-model',
+    availableModels: [{ modelId: 'small-model', name: 'Small' }],
+  }
+
+  /** Both surfaces' answers for one `{model, sessionWindow}` pair. */
+  function printBoth(
+    session: ThreadModels,
+    modelId: string,
+    sessionWindow: number | null,
+    catalog: ModelCatalogEntry[],
+  ): { row: PickerModel; window: number | null; source: ContextWindowSource | 'none'; rowCaption: string | null; vialWindow: string } {
+    const row = buildPickerModels(session, catalog, sessionWindow).find((m) => m.id === modelId)!
+    const reading = deriveVialReading({
+      usage: sessionWindow === null ? null : { used: 1_000, size: sessionWindow },
+      streaming: false,
+      fallbackContextWindow: contextWindowFor(catalog, modelId),
+    })
+    return {
+      row,
+      window: reading.contextWindow,
+      source: vialLabel(reading).windowSource,
+      rowCaption: describeContextWindow(row.contextWindow, row.windowSource),
+      vialWindow: vialLabel(reading).window,
+    }
+  }
+
+  it('both print the model maximum before the session reports a window', () => {
+    const both = printBoth(SESSION, 'mistral-large-4-0', null, CATALOG)
+    expect(both.row.contextWindow).toBe(1_048_576)
+    expect(both.window).toBe(both.row.contextWindow)
+    expect(both.source).toBe('model-max')
+    expect(both.row.windowSource).toBe('model-max')
+    expect(both.rowCaption).toBe('1M max')
+    expect(both.vialWindow).toBe('1,048,576')
+  })
+
+  it('both print the session window once it reports one', () => {
+    for (const modelId of ['mistral-large-4-0', 'zai-glm-5-3', 'local-gemma']) {
+      const both = printBoth(SESSION, modelId, 400_000, CATALOG)
+      expect(both.row.contextWindow).toBe(400_000)
+      expect(both.window).toBe(400_000)
+      expect(both.source).toBe('session')
+      expect(both.row.windowSource).toBe('session')
+      expect(both.vialWindow).toBe('400,000')
+    }
+  })
+
+  it('both print the SMALLER maximum when the model cannot hold the session window', () => {
+    // The v2 residue: the row said `262K max` while the vial printed `/ 400,000`.
+    const both = printBoth(SMALL_SESSION, 'small-model', 400_000, SMALL_CATALOG)
+    expect(both.row.contextWindow).toBe(262_144)
+    expect(both.window).toBe(both.row.contextWindow)
+    expect(both.source).toBe('model-max')
+    expect(both.row.windowSource).toBe('model-max')
+    expect(both.rowCaption).toBe('262K max')
+    expect(both.vialWindow).toBe('262,144')
+    // Same number, same provenance — and the compact caption is derivable from the vial's
+    // own figure, so neither formatting path can drift onto a different window.
+    expect(formatContextWindow(both.window)).toBe('262K')
+    expect(formatVialTokens(both.window as number)).toBe(both.vialWindow)
+  })
+
+  it('both claim no window when neither the session nor the catalogue has one', () => {
+    const both = printBoth(SESSION, 'local-gemma', null, [])
+    expect(both.row.contextWindow).toBeNull()
+    expect(both.window).toBeNull()
+    expect(both.source).toBe('none')
+    expect(both.row.windowSource).toBeNull()
+    expect(both.vialWindow).toBe('—')
   })
 })
 

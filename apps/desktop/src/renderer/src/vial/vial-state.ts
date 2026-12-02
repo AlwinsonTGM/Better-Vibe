@@ -15,6 +15,14 @@
  * session actually hits, and it is what Vibe's own compaction reacts to. The raw ceiling is
  * only a FALLBACK for a session that has not reported a size yet.
  *
+ * P1 (#21): that ruling is NOT decided here any more. `resolveContextWindow` in
+ * `../model-picker/catalog-merge` owns it (session window, capped by a SMALLER model
+ * maximum, else the model's configured maximum) and the dropdown rows read the same
+ * function. The vial was the surface printing a denominator no row printed — `usage.size`
+ * past a smaller model maximum — so it now just relays what the ruling says, source and
+ * all, instead of keeping a vocabulary of its own (`'configured-limit'` → the rows' and
+ * the vial's shared `'session' | 'model-max'`).
+ *
  * Nothing here hardcodes 512,000 (the donor's own budget): an unknown window stays `null`
  * and the vial renders an honest empty tube rather than a made-up denominator.
  *
@@ -31,6 +39,7 @@
  */
 
 import type { ContextUsage } from '../conversation/reducer'
+import { resolveContextWindow, type ContextWindowSource } from '../model-picker/catalog-merge'
 import type { VialAccentTone } from './vial-core.js'
 
 /** What the vial renders: the gauge inputs plus the two flags the label needs. */
@@ -43,8 +52,13 @@ export interface VialReading {
   fill: number
   /** A turn is in flight. */
   streaming: boolean
-  /** The denominator came from the model's configured limit, not from `usage_update.size`. */
-  windowFromFallback: boolean
+  /**
+   * Where the denominator came from, straight from the ruling — the dropdown's own
+   * vocabulary, so a row and the vial can never describe the same number differently.
+   * `'model-max'` when the model's own maximum is the denominator (no session report yet,
+   * or a maximum smaller than the session's window).
+   */
+  windowSource: ContextWindowSource | null
 }
 
 export interface VialReadingInput {
@@ -52,22 +66,6 @@ export interface VialReadingInput {
   streaming: boolean
   /** Raw `max_context_length` for the active model, when the app has it. Fallback only. */
   fallbackContextWindow?: number | null
-}
-
-/**
- * The denominator to fill against: `usage_update.size` first, the model's raw limit second,
- * null if neither is usable. A non-positive or non-finite size is treated as absent — the
- * same rule `contextUsageRatio` applies to a garbled reading.
- */
-export function resolveContextWindow(
-  usage: ContextUsage | null,
-  fallbackContextWindow: number | null = null,
-): number | null {
-  if (usage && Number.isFinite(usage.size) && usage.size > 0) return usage.size
-  if (fallbackContextWindow !== null && Number.isFinite(fallbackContextWindow) && fallbackContextWindow > 0) {
-    return fallbackContextWindow
-  }
-  return null
 }
 
 /** Consumed fraction, clamped to 0..1 (a ratio past 1 is real: the tube fills up). */
@@ -82,15 +80,17 @@ export function deriveVialReading({
   streaming,
   fallbackContextWindow = null,
 }: VialReadingInput): VialReading {
-  const contextWindow = resolveContextWindow(usage, fallbackContextWindow)
+  const { window: contextWindow, source: windowSource } = resolveContextWindow(
+    usage?.size ?? null,
+    fallbackContextWindow,
+  )
   const tokens = usage && Number.isFinite(usage.used) && usage.used >= 0 ? usage.used : null
-  const fromSize = Boolean(usage && Number.isFinite(usage.size) && usage.size > 0)
   return {
     tokens,
     contextWindow,
     fill: vialFill(tokens, contextWindow),
     streaming,
-    windowFromFallback: contextWindow !== null && !fromSize,
+    windowSource,
   }
 }
 
@@ -160,8 +160,13 @@ export function formatVialPercent(fill: number): string {
 /** The placeholder the label shows for a number the session has not reported yet. */
 export const VIAL_EMPTY = '—'
 
-/** Where the denominator came from — the only provenance the label can honestly claim. */
-export type VialWindowSource = 'session' | 'configured-limit' | 'none'
+/**
+ * Where the denominator came from — the ruling's own vocabulary (`ContextWindowSource`)
+ * plus `'none'` for "no denominator at all". Deliberately not a third word for the same
+ * thing: the dropdown's caption and this label must agree, so `'configured-limit'` (the
+ * vial's old private name for the model maximum) is gone.
+ */
+export type VialWindowSource = ContextWindowSource | 'none'
 
 /** The label's parts, formatted once so the view stays a dumb renderer. */
 export interface VialLabel {
@@ -173,7 +178,7 @@ export interface VialLabel {
   percent: string | null
   /** A turn is in flight. */
   streaming: boolean
-  /** `session`: the agent's own window. `configured-limit`: the pre-usage denominator. */
+  /** `session`: the agent's own window. `model-max`: the model's own maximum. */
   windowSource: VialWindowSource
 }
 
@@ -181,12 +186,13 @@ export interface VialLabel {
  * The context label. Three states, not one:
  *
  * - nothing known: `CONTEXT — / —`
- * - the model's configured limit, before the session reports its own window:
- *   `CONTEXT — / 1,000,000` (no percentage — there is no consumed count to take one from)
+ * - the model's maximum, before the session reports its own window (or because that
+ *   maximum is smaller than the reported one): `CONTEXT — / 1,000,000` (no percentage —
+ *   there is no consumed count to take one from)
  * - a live reading: `CONTEXT 14,634 / 400,000 3.7%`
  *
- * `windowSource: 'configured-limit'` is what the view turns into a tooltip; it is never
- * rendered as an italic trailing "model limit", because that badge claimed the number was the
+ * `windowSource: 'model-max'` is what the view turns into a tooltip; it is never rendered
+ * as an italic trailing "model limit", because that badge claimed the number was the
  * provider's raw ceiling even when `config.toml` had set it.
  */
 export function vialLabel(reading: VialReading): VialLabel {
@@ -196,21 +202,24 @@ export function vialLabel(reading: VialReading): VialLabel {
     window: hasWindow ? formatVialTokens(reading.contextWindow as number) : VIAL_EMPTY,
     percent: reading.tokens !== null && hasWindow ? formatVialPercent(reading.fill) : null,
     streaming: reading.streaming,
-    windowSource: !hasWindow ? 'none' : reading.windowFromFallback ? 'configured-limit' : 'session',
+    windowSource: !hasWindow ? 'none' : (reading.windowSource ?? 'none'),
   }
 }
 
-/** The pre-usage denominator explained, for the label's `title` and its aria summary. */
-export const VIAL_CONFIGURED_LIMIT_HINT =
-  "The session has not reported its own context window yet, so this is the model's configured limit."
+/**
+ * The model-maximum denominator explained, for the label's `title` and its aria summary.
+ * Worded for BOTH ways the ruling lands on the model's maximum: the session has not
+ * reported a window yet, or the model's own maximum is smaller than the reported one.
+ */
+export const VIAL_MODEL_MAX_HINT =
+  "This is the model's own maximum context window — shown because the session has not reported its own window yet, or because the model's maximum is smaller than the one it reported."
 
 /** The aria-label/figure summary, in words, including why a denominator is missing. */
 export function vialSummary(reading: VialReading): string {
   if (reading.contextWindow === null) return 'Context vial: no context-window reading yet'
   const window = formatVialTokens(reading.contextWindow)
-  const source = reading.windowFromFallback
-    ? ' (the model’s configured limit; the session has not reported its own)'
-    : ''
+  const source =
+    reading.windowSource === 'model-max' ? ' (the model’s own maximum window)' : ''
   const streaming = reading.streaming ? ', turn in flight' : ''
   if (reading.tokens === null) {
     return `Context vial: usage not reported yet, window ${window} tokens${source}${streaming}`

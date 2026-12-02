@@ -14,20 +14,25 @@ import type { ModelCatalogEntry, ThreadModels } from '../../../shared/ipc'
  * A session model with no catalogue match still becomes a row: it simply has no
  * context caption. Nothing here throws on a stale or partial catalogue.
  *
- * ## Which window a row shows (the #8 label ruling)
+ * ## Which window every surface shows (the #8 label ruling, P1/#21)
  *
  * Two numbers describe a model's context and they disagree: the provider's
  * `max_context_length` (1,048,576 for `zai-glm-5-3`) and the window the SESSION is
  * actually counting against (`usage_update.size`, 400,000 for the same model — Vibe's
- * auto-compact threshold). The app tells one story:
+ * auto-compact threshold). The app tells one story, and `resolveContextWindow` below is
+ * the only place that decides it:
  *
- * - Once the session reports a window, that number is what a row shows — one number
- *   for the whole session, the same one the vial gauges against. A model whose own
- *   maximum is SMALLER keeps its own maximum (a 262K model cannot hold 400K), and
- *   says so (`windowSource: 'model-max'`).
- * - With no session report yet (a draft, or before the first `usage_update`), the row
- *   shows the model's configured maximum — `config.toml`'s `max_context_length` where
- *   it states one, else the cached catalogue's.
+ * - Once the session reports a window, that number is what every surface shows. A model
+ *   whose own maximum is SMALLER keeps its own maximum (a 262K model cannot hold 400K),
+ *   and says so (`windowSource: 'model-max'`).
+ * - With no session report yet (a draft, or before the first `usage_update`), the
+ *   denominator is the model's configured maximum — `config.toml`'s
+ *   `max_context_length` where it states one, else the cached catalogue's.
+ *
+ * The dropdown rows and the context vial both call that resolver, so the same
+ * `{model, sessionWindow}` pair prints the same denominator in both places. Neither
+ * surface has a private window vocabulary to drift back into (the vial used to print
+ * `usage_update.size` past a smaller model maximum).
  *
  * Duplicates: the session can advertise the same model twice (catalogue id
  * `deepseek-v4-1-flash-1017` and `config.toml` alias `deepseek-flash` are both
@@ -35,6 +40,52 @@ import type { ModelCatalogEntry, ThreadModels } from '../../../shared/ipc'
  * alias row is annotated (`aliasOf`) so the list never looks like it lost or doubled a
  * model by accident.
  */
+
+/**
+ * Where a denominator came from, in the app's ONE vocabulary: the session's own report,
+ * or the model's configured maximum. The dropdown's caption and the vial's label both
+ * print this, so a number always travels with the same provenance on either surface.
+ */
+export type ContextWindowSource = 'session' | 'model-max'
+
+/** The ruling's answer for one model: the denominator, and which maximum it is. */
+export interface ContextWindowRuling {
+  /** Tokens to gauge/caption against, or null when nothing is known. */
+  window: number | null
+  /** Provenance of `window`; null exactly when `window` is null. */
+  source: ContextWindowSource | null
+}
+
+/** A positive, finite token count; anything else (0, -1, NaN, Infinity) is "not reported". */
+function usableWindow(value: number | null): number | null {
+  if (value === null || !Number.isFinite(value) || value <= 0) return null
+  return value
+}
+
+/**
+ * THE context-window ruling (P1/#21), and the only place it is decided.
+ *
+ * - The session's reported window wins — it is the wall the session actually hits and
+ *   the number Vibe's own compaction reacts to.
+ * - UNLESS the model's configured maximum is smaller: a 262K model cannot hold a 400K
+ *   window, so it keeps its own maximum and says so (`source: 'model-max'`).
+ * - With no session report, the model's configured maximum is the denominator.
+ *
+ * Both the dropdown rows (`buildPickerModels`) and the vial's gauge (`vial-state.ts`)
+ * call this, so the same `{model, sessionWindow}` pair cannot print two numbers.
+ */
+export function resolveContextWindow(
+  sessionWindow: number | null,
+  modelMaxWindow: number | null,
+): ContextWindowRuling {
+  const reported = usableWindow(sessionWindow)
+  const modelMax = usableWindow(modelMaxWindow)
+  if (reported === null) {
+    return { window: modelMax, source: modelMax === null ? null : 'model-max' }
+  }
+  if (modelMax !== null && modelMax < reported) return { window: modelMax, source: 'model-max' }
+  return { window: reported, source: 'session' }
+}
 
 /** A model as the dropdown sees it: the wire id plus what a row can caption it with. */
 export interface PickerModel {
@@ -49,7 +100,7 @@ export interface PickerModel {
    */
   contextWindow: number | null
   /** Where `contextWindow` came from, so the caption can say "max". */
-  windowSource: 'session' | 'model-max' | null
+  windowSource: ContextWindowSource | null
   /** Provider family caption (`Mistral`, `Z.ai`, …); null when nothing says. */
   provider: string | null
   /**
@@ -66,21 +117,17 @@ export function buildPickerModels(
   catalog: ModelCatalogEntry[],
   sessionWindow: number | null = null,
 ): PickerModel[] {
-  const reported = sessionWindow !== null && sessionWindow > 0 ? sessionWindow : null
   return models.availableModels.map((model) => {
     const entry = findEntry(catalog, model.modelId)
     const modelMaxWindow = entry?.contextWindow ?? null
-    const cappedByModel = modelMaxWindow !== null && reported !== null && modelMaxWindow < reported
-    const effectiveWindow =
-      reported === null ? modelMaxWindow : cappedByModel ? modelMaxWindow : reported
+    const ruling = resolveContextWindow(sessionWindow, modelMaxWindow)
     const canonical = entry?.modelId ?? null
     return {
       id: model.modelId,
       name: model.name,
       modelMaxWindow,
-      contextWindow: effectiveWindow,
-      windowSource:
-        effectiveWindow === null ? null : reported !== null && !cappedByModel ? 'session' : 'model-max',
+      contextWindow: ruling.window,
+      windowSource: ruling.source,
       provider: providerLabel(entry?.publisher ?? null, model.modelId),
       // The session advertised this model under a secondary name: same model, other
       // wire value. Null when the option value IS the catalogue id.
@@ -198,7 +245,7 @@ export function formatContextWindow(tokens: number | null): string | null {
  */
 export function describeContextWindow(
   tokens: number | null,
-  source: 'session' | 'model-max' | null,
+  source: ContextWindowSource | null,
 ): string | null {
   const caption = formatContextWindow(tokens)
   if (caption === null) return null

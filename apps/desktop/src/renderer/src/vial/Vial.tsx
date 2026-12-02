@@ -8,7 +8,7 @@ import type { VialAccentTone, WaterVialHandle, VialHostState } from './vial-core
 import { VIAL_UNAVAILABLE_CAPTION, VIAL_UNAVAILABLE_HINT, VialUnavailable } from './vial-frame'
 import { mountVialSurface, readSurfaceEvidence, type VialFailureReason, type VialSurface } from './vial-surface'
 import {
-  VIAL_CONFIGURED_LIMIT_HINT,
+  VIAL_MODEL_MAX_HINT,
   deriveVialReading,
   vialAccentTone,
   vialAgitation,
@@ -67,7 +67,7 @@ export function Vial({
   usage: ContextUsage | null
   /** A turn is in flight — the water is agitated and the pendant drips. */
   streaming: boolean
-  /** The active model's raw `max_context_length`, used only if the session reports no size. */
+  /** The active model's configured `max_context_length`: fallback denominator, and the cap. */
   fallbackContextWindow?: number | null
   width?: number
 }): JSX.Element {
@@ -242,7 +242,7 @@ export function Vial({
         <span className="font-mono tabular-nums text-foreground">{label.tokens}</span>
         <span
           className="font-mono tabular-nums"
-          title={label.windowSource === 'configured-limit' ? VIAL_CONFIGURED_LIMIT_HINT : undefined}
+          title={label.windowSource === 'model-max' ? VIAL_MODEL_MAX_HINT : undefined}
         >
           / {label.window}
         </span>
