@@ -9,6 +9,7 @@ import {
   shell,
 } from 'electron'
 import electronUpdater, { type UpdateInfo } from 'electron-updater'
+import { writeFileSync } from 'node:fs'
 import { mkdir } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { randomUUID } from 'node:crypto'
@@ -382,6 +383,26 @@ function startAppUpdater(): void {
   if (mode.feedUrl) {
     // Mock-feed runs may be unpackaged; electron-updater refuses dev runs unless told.
     autoUpdater.forceDevUpdateConfig = true
+    if (!app.isPackaged) {
+      // The feed URL decides where the update comes FROM, but electron-updater still
+      // reads an on-disk config for what a provider cannot carry — in practice
+      // `updaterCacheDirName`, which the download step resolves before it starts, so
+      // without one the chain dies on ENOENT and the chip never appears (#270 shipped
+      // the feed seam without this half). A dev run has no `dev-app-update.yml`, so
+      // stage the two lines it needs beside the profile and point the updater at it.
+      // Packaged builds keep reading the bundled `app-update.yml` and skip this.
+      //
+      // ORDER MATTERS: the setter clears `clientPromise`, so it must run BEFORE
+      // setFeedURL — otherwise the generic provider is dropped and the provider comes
+      // from this file, which carries no URL.
+      const configPath = join(app.getPath('userData'), 'dev-app-update.yml')
+      try {
+        writeFileSync(configPath, 'provider: generic\nupdaterCacheDirName: better-vibe-mock-feed\n')
+        autoUpdater.updateConfigPath = configPath
+      } catch (err) {
+        console.error('[app-update] could not stage the mock-feed config:', err)
+      }
+    }
     autoUpdater.setFeedURL({ provider: 'generic', url: mode.feedUrl })
   }
   autoUpdater.on('checking-for-update', () => applyUpdaterEvent({ kind: 'checking' }))
