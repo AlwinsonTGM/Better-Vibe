@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
-import { branchLabel, resolveBranchChip, upstreamLabel } from './chrome-branch'
+import type { GitStatus } from '../../../shared/ipc'
+import { branchIdentity, branchLabel, resolveBranchChip, upstreamLabel } from './chrome-branch'
 
 /**
  * The chrome bar's git branch chip (v2, V1). The tests pin what the chip SHOWS for the
@@ -78,5 +79,57 @@ describe('resolveBranchChip', () => {
   it('shows a detached HEAD as the short commit id it reported', () => {
     const chip = resolveBranchChip({ branch: '3bf53a9', upstream: null, error: null })
     expect(chip).toMatchObject({ branch: '3bf53a9', upstream: null })
+  })
+})
+
+describe('branchIdentity', () => {
+  /** A repo status with just the fields the chip prints set. */
+  function status(overrides: Partial<GitStatus> = {}): GitStatus {
+    return {
+      isRepo: true,
+      branch: 'feature/prism-v2',
+      upstream: 'origin/master',
+      ahead: 0,
+      behind: 0,
+      files: [],
+      ...overrides,
+    }
+  }
+
+  it('is null before any status has been seen', () => {
+    expect(branchIdentity(null)).toBeNull()
+  })
+
+  it('changes when the branch changes — the in-app checkout case', () => {
+    const before = branchIdentity(status())
+    const after = branchIdentity(status({ branch: 'v3-chrome' }))
+    expect(after).not.toBe(before)
+  })
+
+  it('changes when the upstream changes (a branch can start or stop tracking)', () => {
+    expect(branchIdentity(status({ upstream: null }))).not.toBe(branchIdentity(status()))
+  })
+
+  it('does NOT change for a file save, a count tick, or a new file list', () => {
+    const changed = status({
+      ahead: 3,
+      behind: 2,
+      files: [
+        { path: 'a.ts', status: '.M', insertions: 4, deletions: 1, staged: false, untracked: false },
+      ],
+    })
+    expect(branchIdentity(changed)).toBe(branchIdentity(status()))
+  })
+
+  it('distinguishes a detached HEAD from any branch, and from a non-repo', () => {
+    const detached = branchIdentity(status({ branch: null, upstream: null }))
+    expect(detached).not.toBe(branchIdentity(status()))
+    expect(detached).not.toBe(branchIdentity(status({ isRepo: false })))
+  })
+
+  it('collapses every non-repo answer onto one identity', () => {
+    expect(branchIdentity(status({ isRepo: false, branch: null, upstream: null }))).toBe(
+      branchIdentity(status({ isRepo: false })),
+    )
   })
 })

@@ -1,4 +1,4 @@
-import type { ChromeBranchResult } from '../../../shared/ipc'
+import type { ChromeBranchResult, GitStatus } from '../../../shared/ipc'
 
 /**
  * The chrome bar's git branch chip (v2, V1): pure display shaping for the branch main
@@ -25,6 +25,27 @@ export function upstreamLabel(upstream: string | null): string | null {
   const ref = upstream.replace(/^refs\/remotes\//, '').replace(/^refs\/heads\//, '')
   const slash = ref.indexOf('/')
   return slash >= 0 ? ref.slice(slash + 1) : ref
+}
+
+/**
+ * What the chip actually depends on in a `git:status` push: whether the directory is a
+ * repo at all, and the branch → upstream pair the chip prints. Everything else a status
+ * carries (every changed file, the ahead/behind counts a background fetch refreshes)
+ * leaves this UNCHANGED, which is what keeps a file save from spending two `rev-parse`
+ * calls on a 12px label while still making an in-app checkout (which changes HEAD and
+ * pushes a status) refresh it.
+ *
+ * A detached HEAD has no name here — `GitStatus.branch` is null for it, while
+ * `readGitBranch` reports the short commit id — so `'HEAD'` stands in: the identity
+ * still changes when the console moves to or away from a detached HEAD, and the hook
+ * re-reads through the one reader that can name it.
+ *
+ * Null means "nothing to compare against yet" (no status seen since the chip mounted).
+ */
+export function branchIdentity(status: GitStatus | null): string | null {
+  if (!status) return null
+  if (!status.isRepo) return 'no-repo'
+  return `${status.branch ?? 'HEAD'}>${status.upstream ?? ''}`
 }
 
 export interface ChromeBranchChip {
