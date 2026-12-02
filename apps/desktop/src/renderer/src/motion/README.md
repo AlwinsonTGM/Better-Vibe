@@ -83,6 +83,32 @@ Tier behaviour is automatic — `spring()` asks the guard and returns a cancelle
 zero handle at `off`, `ease-out` at `subtle`, and `linear()`/`cubic-bezier` at
 `standard`/`ultra`. Pass `tier` or `reducedMotion` only to force a branch (tests).
 
+### Micro-interactions (press / hover, delegated)
+
+Every control in the app springs on press because of ONE binding, not because of anything
+on the control. `main.tsx` arms `bindMicroInteractions(document)` at boot; the listeners
+(`pointerdown`, `pointerover`, `focusin`) find their host by walking up from
+`event.target`:
+
+```ts
+import { bindMicroInteractions } from '../motion'
+
+const binding = bindMicroInteractions(document) // once, at boot
+binding.unbind()                                // teardown / HMR
+```
+
+Hosts are the donor's set — `button`, `a`, `[role="button"]`, `summary`,
+`[data-icon-host]` — and the glyph is the host's marked icon (`[data-anim-icon]` /
+`[data-anim-icon-style]`) or its `<svg>`. Physics are the donor's: button press
+520/30/0.72 at `scale(0.965)`, icon press 520/28/0.7 at `scale(0.9)` about
+`12px 12px` in a `view-box`. Opt out with `data-no-press-spring` on the host or any
+ancestor; editable regions and controls containing a text field never press, nor do
+surfaces above 420×96.
+
+Micro-interactions are the `standard`/`ultra` feel: at `off` and `subtle` the binding
+arms nothing. `prefers-reduced-motion` is the guard's business — a press that does run
+still goes through `spring()`, which commits the resting frame instead of animating.
+
 ### Canvas / WebGL (V4's companions)
 
 ```ts
@@ -108,7 +134,10 @@ motion actually does now (re-renders when the OS setting flips).
 `springs.test.ts` holds values captured by running the **donor file itself** — a mismatch is
 a port bug, never a re-baseline. `animate.test.ts` stubs `Element.animate` and asserts the
 tier mapping; `motion-tier.test.ts` / `reduced-motion.test.ts` drive the store and the guard
-through injected seams (no DOM, `environment: 'node'`).
+through injected seams (no DOM, `environment: 'node'`). `micro-interactions.test.ts` drives
+the binding the same way: a fake document records the three listeners, fake events resolve
+hosts, and an injected animator records the physics — with one block running the REAL
+`spring()` to prove the tier and the reduced-motion guard do the collapsing.
 
 ## Files
 
@@ -116,6 +145,7 @@ through injected seams (no DOM, `environment: 'node'`).
 |---|---|
 | `springs.ts` | presets + the closed-form solver (`springLinear`) |
 | `animate.ts` | easing tokens, `spring()`, `stagger()`, `linear()` support test |
+| `micro-interactions.ts` | the delegated press/hover springs (`bindMicroInteractions`) |
 | `motion-tier.ts` | the persisted tier, its store, DOM application |
 | `reduced-motion.ts` | the guard (tier `off` / OS setting / explicit opt-out) |
 | `use-motion.ts` | React bindings |
