@@ -91,7 +91,12 @@ describe('listFiles — content + ordering', () => {
   })
 })
 
-describe('listFiles — confinement (symlinks never followed)', () => {
+/**
+ * Windows-only skip: every fixture here creates real symlinks (symlinkSync),
+ * which needs Developer Mode/admin on Windows (EPERM otherwise) — see the root
+ * AGENTS.md Windows note. POSIX/CI still runs the whole block.
+ */
+describe.skipIf(process.platform === 'win32')('listFiles — confinement (symlinks never followed)', () => {
   it('lists a symlink to an OUTSIDE directory but never descends it', async () => {
     const root = tmp('vibe-ws-')
     const outside = tmp('vibe-outside-')

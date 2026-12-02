@@ -17,7 +17,21 @@ import { STATE_MIGRATIONS } from './state-migrations'
  */
 
 const dir = mkdtempSync(join(tmpdir(), 'vibe-sqlite-routines-'))
-afterAll(() => rmSync(dir, { recursive: true, force: true }))
+
+/**
+ * Windows teardown: a `DatabaseSync` holds its file open until `close()`, and an
+ * open handle makes the `rmSync` below throw EPERM — POSIX removes a directory's
+ * entries regardless of open handles, which is why the same suite is green there.
+ * So every fixture this suite opens is tracked and closed in `afterAll` BEFORE
+ * the temp dir goes away. `StateDb.close()` is idempotent (`closeQuietly`), so a
+ * fixture already closed by hand is unaffected; on POSIX the loop merely closes
+ * handles a second before process exit. See the root AGENTS.md Windows note.
+ */
+const OPEN_FIXTURES: Fixture[] = []
+afterAll(() => {
+  for (const fixture of OPEN_FIXTURES) fixture.stateDb.close()
+  rmSync(dir, { recursive: true, force: true })
+})
 
 const DAILY: RoutineSchedule = { kind: 'daily', at: '09:00', timezone: 'America/New_York' }
 
@@ -31,12 +45,14 @@ interface Fixture {
 function openFixture(path = ':memory:', now?: () => number): Fixture {
   const stateDb = openStateDb({ path, migrations: STATE_MIGRATIONS })
   const clock = now ? { now } : {}
-  return {
+  const fixture: Fixture = {
     stateDb,
     meta: new SqliteMetadataStore({ stateDb }),
     bots: new SqliteBotStore({ stateDb, ...clock }),
     routines: new SqliteRoutineStore({ stateDb, ...clock }),
   }
+  OPEN_FIXTURES.push(fixture)
+  return fixture
 }
 
 /** A Workspace + a Thread + the Bot row a Routine hangs off. */

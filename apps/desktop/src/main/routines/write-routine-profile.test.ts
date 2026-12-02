@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { join } from 'node:path'
 import { ensureRoutineGate, type RoutineProfileFs } from './write-routine-profile'
 import { confirmRoutineGate } from './confirm-routine-gate'
 
@@ -14,6 +15,15 @@ const BOT = 'mistro-bot-11111111-2222-3333-4444-555555555555'
 const GATE = 'mistro-routine-11111111-2222-3333-4444-555555555555'
 const DIRS = { agentsDir: '/home/u/.vibe/agents', promptsDir: '/home/u/.vibe/prompts' }
 const SOURCE = { botProfileId: BOT, botName: 'Triager' }
+
+/**
+ * The gate writer builds its path with node:path `join`, so the expectations
+ * here must too: a POSIX template literal (`${DIRS.agentsDir}/${GATE}.toml`)
+ * never matches the `\`-joined key the writer produces on Windows. On POSIX
+ * `join` yields the identical string, so nothing is weakened there. See the
+ * root AGENTS.md Windows note.
+ */
+const gateToml = () => join(DIRS.agentsDir, `${GATE}.toml`)
 
 /** An in-memory `RoutineProfileFs`, with hooks for the failures that matter. */
 function fakeFs(
@@ -53,8 +63,8 @@ describe('ensureRoutineGate', () => {
     // prompt, so a scheduled turn is the same teammate with a gate on it rather
     // than a second persona that could drift from the first.
     expect(fs.dirs).toEqual([DIRS.agentsDir])
-    expect([...fs.files.keys()]).toEqual([`${DIRS.agentsDir}/${GATE}.toml`])
-    const written = fs.files.get(`${DIRS.agentsDir}/${GATE}.toml`)
+    expect([...fs.files.keys()]).toEqual([gateToml()])
+    const written = fs.files.get(gateToml())
     expect(written).toBeDefined()
     expect(confirmRoutineGate(written ?? '', { profileId: GATE, botProfileId: BOT })).toEqual({
       ok: true,
@@ -107,12 +117,12 @@ describe('ensureRoutineGate', () => {
   it('is idempotent — every run rewrites and re-confirms the same bytes', async () => {
     const fs = fakeFs()
     await ensureRoutineGate({ source: SOURCE, dirs: DIRS, fs })
-    const first = fs.files.get(`${DIRS.agentsDir}/${GATE}.toml`)
+    const first = fs.files.get(gateToml())
     // Somebody hand-edits the gate open between runs...
-    fs.files.set(`${DIRS.agentsDir}/${GATE}.toml`, 'display_name = "mine now"\n')
+    fs.files.set(gateToml(), 'display_name = "mine now"\n')
     const again = await ensureRoutineGate({ source: SOURCE, dirs: DIRS, fs })
     // ...and the next run heals it rather than refusing forever.
     expect(again).toEqual({ ok: true, profileId: GATE })
-    expect(fs.files.get(`${DIRS.agentsDir}/${GATE}.toml`)).toBe(first)
+    expect(fs.files.get(gateToml())).toBe(first)
   })
 })

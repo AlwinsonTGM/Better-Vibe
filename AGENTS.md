@@ -18,12 +18,15 @@ detail — still accurate for `src/main`). Protocol surface: `docs/vibe-acp-prot
 ```bash
 bun install && bun run dev          # app with HMR
 bun run typecheck && bun run build  # the gates
-bun run test                        # vitest — Windows has known platform failures, see below
+bun run test                        # vitest — green on Windows; 20 win32-only skips, see below
 bun run test:e2e                    # Playwright against the BUILT app (build first)
 ```
 
-On Windows some suites fail for platform reasons (POSIX path literals, symlink creation,
-`node:sqlite` teardown EPERM); they are not regressions of a change you just made.
+On Windows the suite runs green. 20 `src/main` tests are skipped via
+`skipIf(process.platform === 'win32')`, each with an inline reason: symlink-fixture
+creation (needs Developer Mode/admin) and POSIX-only `O_NOFOLLOW`/ELOOP semantics.
+They still run on POSIX/CI. Treat a red Windows run as a real regression — the platform
+skips are the only expected absences.
 
 ## Agent skills
 

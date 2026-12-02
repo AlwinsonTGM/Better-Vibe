@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { readWorkspaceFile } from './read-file'
 
 /**
@@ -67,7 +67,13 @@ describe('readWorkspaceFile — classify (cap, binary sniff, text)', () => {
   // cap — the read stops at maxBytes+1 and reports tooLarge. Injected fs proves the read path alone
   // enforces it, independent of stat.size.
   it('caps by the bounded read even when stat under-reports the size (TOCTOU)', async () => {
-    const realRoot = '/ws'
+    // `resolve('/ws')`, not the bare POSIX literal: the SUT resolves the input
+    // against the root with node:path, which on Windows drive-qualifies the
+    // target (`C:\ws\grew.txt`) while the fake `realpath` echoes the root back
+    // unchanged — a literal `/ws` then fails the containment check that the
+    // real root passes. `resolve` gives `/ws` on POSIX, so nothing changes
+    // there. See the root AGENTS.md Windows note.
+    const realRoot = resolve('/ws')
     const fs = {
       realpath: async (p: string) => p,
       // stat lies: reports 4 bytes (under the cap) though the file is really larger.
@@ -122,7 +128,8 @@ describe('readWorkspaceFile — confinement (out-of-tree refused, read-only)', (
     expect(await readWorkspaceFile(root, join(outside, 'secret.txt'))).toEqual({ kind: 'error' })
   })
 
-  it('refuses a symlink that escapes the Workspace root (never reads the outside target)', async () => {
+  // Windows-only skip: symlinkSync needs Developer Mode/admin here (EPERM) — see the root AGENTS.md Windows note.
+  it.skipIf(process.platform === 'win32')('refuses a symlink that escapes the Workspace root (never reads the outside target)', async () => {
     const root = tmp('vibe-ws-')
     const outside = tmp('vibe-outside-')
     write(outside, 'secret.txt', 'TOP SECRET')
@@ -133,7 +140,8 @@ describe('readWorkspaceFile — confinement (out-of-tree refused, read-only)', (
     expect(JSON.stringify(result)).not.toContain('TOP SECRET')
   })
 
-  it('reads a file reached through an IN-tree symlink (resolves within the root)', async () => {
+  // Windows-only skip: symlinkSync needs Developer Mode/admin here (EPERM) — see the root AGENTS.md Windows note.
+  it.skipIf(process.platform === 'win32')('reads a file reached through an IN-tree symlink (resolves within the root)', async () => {
     const root = tmp('vibe-ws-')
     write(root, 'real/data.txt', 'inside')
     symlinkSync(join(root, 'real', 'data.txt'), join(root, 'link.txt')) // link stays inside

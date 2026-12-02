@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { groupThreadsByWorkspace } from './metadata-store'
-import { openStateDb, readUserVersion } from './sqlite-db'
+import { openStateDb, readUserVersion, type StateDb } from './sqlite-db'
 import { SqliteMetadataStore } from './sqlite-metadata-store'
 import { STATE_MIGRATIONS } from './state-migrations'
 
@@ -17,18 +17,39 @@ import { STATE_MIGRATIONS } from './state-migrations'
  */
 
 const dir = mkdtempSync(join(tmpdir(), 'vibe-sqlite-meta-'))
-afterAll(() => rmSync(dir, { recursive: true, force: true }))
+
+/**
+ * Windows teardown: a `DatabaseSync` holds its file open until `close()`, and an
+ * open handle makes the `rmSync` below throw EPERM — POSIX removes a directory's
+ * entries regardless of open handles, which is why the same suite is green there.
+ * Every state database the helpers below open is therefore tracked and closed in
+ * `afterAll`, BEFORE the temp dir goes away. `close()` is idempotent
+ * (`closeQuietly`), so a database the test already closed by hand is unaffected;
+ * on POSIX the loop merely closes handles a second before process exit. See the
+ * root AGENTS.md Windows note.
+ */
+const OPEN_DBS: StateDb[] = []
+afterAll(() => {
+  for (const stateDb of OPEN_DBS) stateDb.close()
+  rmSync(dir, { recursive: true, force: true })
+})
+
+function openStoreDb(path: string): StateDb {
+  const stateDb = openStateDb({ path, migrations: STATE_MIGRATIONS })
+  OPEN_DBS.push(stateDb)
+  return stateDb
+}
 
 function memoryStore(now?: () => number): SqliteMetadataStore {
   return new SqliteMetadataStore({
-    stateDb: openStateDb({ path: ':memory:', migrations: STATE_MIGRATIONS }),
+    stateDb: openStoreDb(':memory:'),
     ...(now ? { now } : {}),
   })
 }
 
 function fileStore(file: string, now?: () => number): SqliteMetadataStore {
   return new SqliteMetadataStore({
-    stateDb: openStateDb({ path: join(dir, file), migrations: STATE_MIGRATIONS }),
+    stateDb: openStoreDb(join(dir, file)),
     ...(now ? { now } : {}),
   })
 }

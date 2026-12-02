@@ -201,7 +201,12 @@ describe('the migration ledger (#475)', () => {
   it('never lowers user_version when repairing a database that is already past it', () => {
     const path = join(dir, 'no-regress.sqlite')
     openStateDb({ path, migrations: [marker(1), branchA, marker(3)] }).close()
-    expect(readUserVersion(new DatabaseSync(path))).toBe(3)
+    // Closed by hand: on Windows an open DatabaseSync handle makes the suite's
+    // afterAll rmSync of the temp dir throw EPERM (POSIX deletes open entries).
+    // See the root AGENTS.md Windows note.
+    const raw = new DatabaseSync(path)
+    expect(readUserVersion(raw)).toBe(3)
+    raw.close()
 
     const reopened = openStateDb({ path, migrations: [marker(1), branchB] })
     expect(readUserVersion(reopened.db)).toBe(3) // not 2 — going back would re-arm fail-closed

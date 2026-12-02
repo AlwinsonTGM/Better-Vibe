@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { join } from 'node:path'
 import { BOT_PROFILE_HEADER, type BotProfileSource } from './bot-profile'
 import type { VibeProfileDirs } from './profile-dirs'
 import { removeBotProfile, writeBotProfile, type BotProfileFs } from './write-bot-profile'
@@ -10,6 +11,16 @@ import { removeBotProfile, writeBotProfile, type BotProfileFs } from './write-bo
 
 const PROFILE_ID = 'mistro-bot-aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee'
 const DIRS: VibeProfileDirs = { agentsDir: '/home/u/.vibe/agents', promptsDir: '/home/u/.vibe/prompts' }
+
+/**
+ * The writer builds every path with node:path `join` (see `write-bot-profile.ts`),
+ * so the expectations here must be built with `join` too: a POSIX template
+ * literal (`${DIRS.agentsDir}/${id}.toml`) can never match the `\`-joined key on
+ * Windows. On POSIX `join` yields the identical string, so nothing is weakened
+ * there. See the root AGENTS.md Windows note.
+ */
+const agentToml = (id: string) => join(DIRS.agentsDir, `${id}.toml`)
+const promptMd = (id: string) => join(DIRS.promptsDir, `${id}.md`)
 
 function source(overrides: Partial<BotProfileSource> = {}): BotProfileSource {
   return {
@@ -74,8 +85,8 @@ describe('writeBotProfile', () => {
     const result = await writeBotProfile({ source: source(), dirs: DIRS, fs })
 
     expect(result).toEqual({ ok: true, profileId: PROFILE_ID })
-    const toml = fs.files.get(`${DIRS.agentsDir}/${PROFILE_ID}.toml`)
-    const prompt = fs.files.get(`${DIRS.promptsDir}/${PROFILE_ID}.md`)
+    const toml = fs.files.get(agentToml(PROFILE_ID))
+    const prompt = fs.files.get(promptMd(PROFILE_ID))
     expect(toml).toContain(`# ${BOT_PROFILE_HEADER}`)
     expect(toml).toContain('display_name = "Rex"')
     expect(toml).toContain(`system_prompt_id = "${PROFILE_ID}"`)
@@ -91,10 +102,7 @@ describe('writeBotProfile', () => {
       await fs.writeFile(path, contents)
     } }
     await writeBotProfile({ source: source(), dirs: DIRS, fs: spy })
-    expect(order).toEqual([
-      `${DIRS.promptsDir}/${PROFILE_ID}.md`,
-      `${DIRS.agentsDir}/${PROFILE_ID}.toml`,
-    ])
+    expect(order).toEqual([promptMd(PROFILE_ID), agentToml(PROFILE_ID)])
   })
 
   it('rewrites in place on a rename, keeping the same immutable id', async () => {
@@ -103,7 +111,7 @@ describe('writeBotProfile', () => {
     await writeBotProfile({ source: source({ name: 'Rexina' }), dirs: DIRS, fs })
 
     expect([...fs.files.keys()]).toHaveLength(2)
-    expect(fs.files.get(`${DIRS.agentsDir}/${PROFILE_ID}.toml`)).toContain('display_name = "Rexina"')
+    expect(fs.files.get(agentToml(PROFILE_ID))).toContain('display_name = "Rexina"')
   })
 
   it('REFUSES a foreign profile id without touching the disk at all', async () => {
@@ -144,16 +152,12 @@ describe('removeBotProfile', () => {
     // The routine-only gate profile a scheduled turn wears. It is generated from
     // this Bot and meaningless without it, so it comes down with it — otherwise it
     // lingers in every Mode picker as a mode for a teammate that is gone.
-    const routineToml = `${DIRS.agentsDir}/mistro-routine-aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee.toml`
+    const routineToml = agentToml('mistro-routine-aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee')
     fs.files.set(routineToml, 'gate')
     const ok = await removeBotProfile({ profileId: PROFILE_ID, dirs: DIRS, fs })
 
     expect(ok).toBe(true)
-    expect(fs.removed).toEqual([
-      `${DIRS.agentsDir}/${PROFILE_ID}.toml`,
-      routineToml,
-      `${DIRS.promptsDir}/${PROFILE_ID}.md`,
-    ])
+    expect(fs.removed).toEqual([agentToml(PROFILE_ID), routineToml, promptMd(PROFILE_ID)])
     expect(fs.files.size).toBe(0)
   })
 
@@ -173,6 +177,6 @@ describe('removeBotProfile', () => {
     const ok = await removeBotProfile({ profileId: PROFILE_ID, dirs: DIRS, fs })
     expect(ok).toBe(false)
     // Both TOMLs failed; the prompt still came down.
-    expect(fs.removed).toEqual([`${DIRS.promptsDir}/${PROFILE_ID}.md`])
+    expect(fs.removed).toEqual([promptMd(PROFILE_ID)])
   })
 })

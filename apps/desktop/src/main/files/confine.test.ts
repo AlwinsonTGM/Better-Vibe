@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { confineExistingFile } from './confine'
 
 /**
@@ -42,7 +42,11 @@ describe('confineExistingFile', () => {
     const root = tmp('vibe-confine-')
     const outside = tmp('vibe-confine-outside-')
     writeFileSync(join(outside, 'secret.txt'), 'no')
-    const res = await confineExistingFile(root, join('..', outside.split('/').pop()!, 'secret.txt'), HOME)
+    // `basename` (not a POSIX split on '/'): a Windows path contains no '/' at
+    // all, so the old `split('/').pop()` returned the WHOLE drive-qualified path
+    // and the escape never pointed at the real outside file. `basename` is the
+    // same string on POSIX. See the root AGENTS.md Windows note.
+    const res = await confineExistingFile(root, join('..', basename(outside), 'secret.txt'), HOME)
     expect(res).toMatchObject({ ok: false, reason: 'outside-workspace' })
   })
 
@@ -54,7 +58,8 @@ describe('confineExistingFile', () => {
     expect(res).toMatchObject({ ok: false, reason: 'outside-workspace' })
   })
 
-  it('refuses an in-tree symlink that points out of the tree', async () => {
+  // Windows-only skip: symlinkSync needs Developer Mode/admin here (EPERM) — see the root AGENTS.md Windows note.
+  it.skipIf(process.platform === 'win32')('refuses an in-tree symlink that points out of the tree', async () => {
     const root = tmp('vibe-confine-')
     const outside = tmp('vibe-confine-outside-')
     writeFileSync(join(outside, 'secret.txt'), 'no')
@@ -63,7 +68,8 @@ describe('confineExistingFile', () => {
     expect(res).toMatchObject({ ok: false, reason: 'outside-workspace' })
   })
 
-  it('accepts a file under a symlinked Workspace root (not falsely rejected)', async () => {
+  // Windows-only skip: symlinkSync needs Developer Mode/admin here (EPERM) — see the root AGENTS.md Windows note.
+  it.skipIf(process.platform === 'win32')('accepts a file under a symlinked Workspace root (not falsely rejected)', async () => {
     const real = tmp('vibe-confine-')
     writeFileSync(join(real, 'a.txt'), 'ok')
     const linkRoot = join(tmp('vibe-confine-link-'), 'root')
