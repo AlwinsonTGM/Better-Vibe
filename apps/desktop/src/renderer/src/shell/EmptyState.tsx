@@ -154,9 +154,10 @@ function HeroRoot({ children }: { children: React.ReactNode }): JSX.Element {
   )
 }
 
-/** The liquid-glass Mistral mark, hero-sized. */
+/** The liquid-glass Mistral mark, hero-sized (vision pass: 56 read quiet, 96
+ *  better, 104 carries the hero against a 37px headline). */
 function HeroMark(): JSX.Element {
-  return <Logo size={96} />
+  return <Logo size={104} />
 }
 
 /** The time-of-day greeting line ("Late night", per the reference). */
@@ -213,7 +214,7 @@ function HeroComposer({
     <div className="flex flex-col gap-2.5">
       <Glass
         variant="regular"
-        className="flex flex-col gap-2.5 p-3.5"
+        className="liquid-composer flex flex-col gap-2.5 p-3.5"
         style={{ borderRadius: 'calc(var(--bv-v2-r-lg, 10px) + 6px)' }}
       >
         <textarea

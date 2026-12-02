@@ -207,7 +207,15 @@ export function BotFormView({
         ) : (
           <Menu>
             <MenuTrigger
-              className="flex h-9 w-full items-center justify-between gap-2 rounded-md border border-border bg-background px-3 text-left text-sm text-foreground outline-none transition-colors hover:bg-primary/10 focus-visible:border-primary"
+              // The same glass-field recipe as the kit's SelectTrigger
+              // (ui/select.tsx): translucent well + frost + Prism specular +
+              // accent focus, so the picker reads as one material with the
+              // glass text fields beside it.
+              className={cn(
+                'flex h-9 w-full items-center justify-between gap-2 rounded-full border border-border bg-secondary/60 px-3 text-left text-sm text-foreground outline-none transition-colors',
+                'shadow-[inset_0_1px_0_0_var(--bv-specular-color,rgb(255_255_255/0.1))] backdrop-blur-[var(--lg-blur,20px)]',
+                'hover:bg-primary/15 focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-primary/25 disabled:pointer-events-none disabled:opacity-50',
+              )}
               aria-label="Project"
             >
               <span className={cn('truncate', !projectName && 'text-muted-foreground')}>

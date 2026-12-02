@@ -107,11 +107,22 @@
   mix-blend-mode: screen;
 }
 
+/* The hero composer answers focus: a soft accent outline while the textarea
+   inside holds the caret (vision pass: idle and focused were pixel-identical;
+   the glass card had no focus affordance). Outline, not box-shadow — glisse
+   owns the glass's shadow unlayered. */
+.liquid-composer:focus-within {
+  outline: 2px solid color-mix(in srgb, var(--primary) 32%, transparent);
+  outline-offset: 2px;
+}
+
 /* The thread/canvas variant: the same spectrum, dimmed to a residual wash, so
    the hero → thread transition keeps one light instead of cutting to bare
-   canvas (vision pass: the first turn's "aurora vanished" read as a bug). */
+   canvas (vision pass: the first turn's "aurora vanished" read as a bug).
+   0.55, not the first 0.35: at 0.35 the wash fell under the screenshots'
+   perceptibility floor and the thread read as flat black again. */
 .liquid-aurora--canvas {
-  opacity: 0.35;
+  opacity: 0.55;
 }
 
 :root[data-theme='light'] .liquid-aurora {

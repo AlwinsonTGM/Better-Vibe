@@ -64,12 +64,12 @@ export function Logo({ size = 30 }: { size?: number }): JSX.Element {
         {/* The flame bloom behind the mark, two stages: a tight bright core and
             a wide soft halo, both fading radially. */}
         <radialGradient id="g-glow-tight" cx="0.5" cy="0.5" r="0.5">
-          <stop offset="0" stopColor="#FA500F" stopOpacity="0.4" />
+          <stop offset="0" stopColor="#FA500F" stopOpacity="0.5" />
           <stop offset="0.6" stopColor="#FA500F" stopOpacity="0.14" />
           <stop offset="1" stopColor="#FA500F" stopOpacity="0" />
         </radialGradient>
         <radialGradient id="g-glow-wide" cx="0.5" cy="0.5" r="0.5">
-          <stop offset="0" stopColor="#FA500F" stopOpacity="0.16" />
+          <stop offset="0" stopColor="#FA500F" stopOpacity="0.22" />
           <stop offset="0.55" stopColor="#FA500F" stopOpacity="0.05" />
           <stop offset="1" stopColor="#FA500F" stopOpacity="0" />
         </radialGradient>
@@ -91,7 +91,7 @@ export function Logo({ size = 30 }: { size?: number }): JSX.Element {
           the SAME bright rim as the flame bricks, so the full M silhouette holds
           even where the dark cells sit on a dark canvas (vision pass: the
           invisible-negatives read broke the mark). */}
-      <g filter="drop-shadow(0 0.07px 0.1px rgba(0, 0, 0, 0.4))">
+      <g filter="drop-shadow(0 0.12px 0.3px rgba(0, 0, 0, 0.3))">
         {BRICKS.map(([x, y, kind], i) =>
           kind === 'smoke' ? (
             <rect

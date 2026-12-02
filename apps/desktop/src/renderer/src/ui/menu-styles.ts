@@ -43,9 +43,11 @@ export const menuSurfaceClass =
 
 /**
  * The highlight-row ITEM tokens shared by MenuItem / MenuRadioItem / ContextMenuItem:
- * a padded flex row with the base-ui `data-[highlighted]` accent tint. The
- * `data-[disabled]` styling is NOT here — only context-menu carries it, so it stays
- * local there.
+ * a padded flex row with the base-ui `data-[highlighted]` accent wash — a QUIET
+ * wash (the vision pass: the old full `bg-primary` fill next to a selection
+ * checkmark read as a doubled indicator; Apple's menus carry selection in the
+ * marker, hover in a tint). The `data-[disabled]` styling is NOT here — only
+ * context-menu carries it, so it stays local there.
  */
 export const menuItemClass =
-  'flex cursor-default select-none items-center gap-2 rounded-sm px-2 py-1.5 outline-none data-[highlighted]:bg-primary data-[highlighted]:text-primary-foreground'
+  'flex cursor-default select-none items-center gap-2 rounded-sm px-2 py-1.5 outline-none data-[highlighted]:bg-primary/15 data-[highlighted]:text-foreground'

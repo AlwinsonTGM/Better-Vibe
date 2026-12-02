@@ -71,7 +71,7 @@ function PaletteTile({
           three load-bearing colours, at the theme this app is currently in. */}
       <span
         aria-hidden
-        className="relative block h-9 overflow-hidden rounded-[6px] border border-border"
+        className="relative block h-9 overflow-hidden rounded-[6px] border border-foreground/15"
         style={{ background: swatch.canvas }}
       >
         <span

@@ -104,7 +104,9 @@ export function SelectItem({
       data-slot="select-item"
       className={cn(
         'relative flex cursor-default items-center gap-2 py-1.5 pr-8 pl-3 outline-none select-none',
-        'data-[highlighted]:bg-primary data-[highlighted]:text-primary-foreground',
+        // A quiet highlight wash, matching the menu family: the selected row
+        // carries its check, not a fill (vision pass 2).
+        'data-[highlighted]:bg-primary/15 data-[highlighted]:text-foreground',
         'data-[disabled]:pointer-events-none data-[disabled]:opacity-50',
         '[&_svg]:pointer-events-none [&_svg]:shrink-0',
         className,

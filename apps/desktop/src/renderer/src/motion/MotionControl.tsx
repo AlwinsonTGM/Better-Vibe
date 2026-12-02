@@ -40,7 +40,7 @@ export function MotionControl(): JSX.Element {
             className={cn(
               'px-2.5 py-1 text-[13px] transition-colors',
               tier === candidate.id
-                ? 'bg-primary/10 text-primary'
+                ? 'bg-primary text-primary-foreground'
                 : 'text-muted-foreground hover:text-primary',
             )}
           >
