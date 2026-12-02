@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { mkdir, rm } from 'node:fs/promises'
+import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { expect, test } from '@playwright/test'
 import { assertBuilt, fakeAgentEnv, launch, launchAsApp, seedProfile } from './launch'
@@ -147,13 +148,25 @@ test('capture the update chip against a stub feed', async () => {
     // Drop it before quitting: `autoInstallOnAppQuit` would otherwise try to run it,
     // and a committed spec has no business installing anything on the machine it runs
     // on (the real install is a user's click, or the integrator's live-feed check).
-    const cache = await app.evaluate(({ app: electronApp }) => electronApp.getPath('cache'))
-    await rm(join(cache, 'better-vibe-mock-feed'), { recursive: true, force: true })
+    await rm(join(updaterCacheBase(), 'better-vibe-mock-feed'), { recursive: true, force: true })
   } finally {
     await app.close()
     await feed.close()
   }
 })
+
+/**
+ * electron-updater's own cache base — `getAppCacheDir` in its `AppAdapter`:
+ * `%LOCALAPPDATA%` on Windows, `~/Library/Caches` on macOS, `$XDG_CACHE_HOME` (else
+ * `~/.cache`) elsewhere. Electron exposes no `getPath('cache')`, so the rule is mirrored
+ * here rather than asked for.
+ */
+function updaterCacheBase(): string {
+  const home = homedir()
+  if (process.platform === 'win32') return process.env.LOCALAPPDATA ?? join(home, 'AppData', 'Local')
+  if (process.platform === 'darwin') return join(home, 'Library', 'Caches')
+  return process.env.XDG_CACHE_HOME ?? join(home, '.cache')
+}
 
 /**
  * A stub generic feed: `latest.yml` claiming the next patch release, plus a
