@@ -103,6 +103,7 @@ import {
   type CheckVibeUpdateArgs,
   type VibeUpdateResult,
   type AppUpdateStatusEvent,
+  type AppInfo,
   type SetThemeArgs,
   type SetThemePaletteArgs,
   type ThemeState,
@@ -132,6 +133,9 @@ const api = {
   getAppUpdateStatus: (): Promise<AppUpdateStatusEvent> =>
     ipcRenderer.invoke(IPC.appUpdateGetStatus),
   appUpdateRestart: (): void => ipcRenderer.send(IPC.appUpdateRestart),
+  // The app's own identity (V4 About block): name + the version the running bundle
+  // carries. A one-shot read — neither changes while the process lives.
+  getAppInfo: (): Promise<AppInfo> => ipcRenderer.invoke(IPC.appInfoGet),
   getTheme: (): Promise<ThemeState> => ipcRenderer.invoke(IPC.themeGet),
   setTheme: (args: SetThemeArgs): Promise<ThemeState> => ipcRenderer.invoke(IPC.themeSet, args),
   setThemePalette: (args: SetThemePaletteArgs): Promise<ThemeState> =>
