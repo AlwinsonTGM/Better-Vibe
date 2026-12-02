@@ -7,6 +7,12 @@ import { _electron as electron, type ElectronApplication, type Page } from '@pla
 /** The built main-process entry the suite drives (run `bun run build` first). */
 export const MAIN_ENTRY = resolve(import.meta.dirname, '../out/main/index.js')
 
+/**
+ * The app directory — `package.json`'s `main` points at the same built entry — for
+ * `launchAsApp`, where `app.getVersion()` has to be the product version.
+ */
+export const APP_DIR = resolve(import.meta.dirname, '..')
+
 /** The fake `vibe-acp` bin dir — prepend to PATH (with the shell-env probe skipped). */
 export const FAKE_AGENT_BIN = resolve(import.meta.dirname, 'fake-agent')
 
@@ -48,6 +54,30 @@ export async function launch(
 ): Promise<{ app: ElectronApplication; page: Page }> {
   const app = await electron.launch({
     args: [MAIN_ENTRY],
+    env: { ...process.env, VIBE_MISTRO_USER_DATA: userData, ...extraEnv } as Record<string, string>,
+  })
+  const page = await app.firstWindow()
+  await app.evaluate(({ BrowserWindow }, bounds) => {
+    BrowserWindow.getAllWindows()[0]?.setBounds({ x: 50, y: 50, ...bounds })
+  }, WINDOW)
+  await page.waitForLoadState('domcontentloaded')
+  return { app, page }
+}
+
+/**
+ * The same built bundle as `launch()`, started by the APP DIRECTORY instead of the
+ * bare `out/main/index.js` entry (`package.json`'s `main` points at it), the way
+ * Electron starts a real app. The difference matters for one thing: `app.getVersion()`
+ * becomes the PRODUCT version (1.0.0) instead of Electron's own, which is what
+ * electron-updater compares a feed against — a mock-feed run launched through the bare
+ * entry sees version 42.x and rejects any sane release as a downgrade.
+ */
+export async function launchAsApp(
+  userData: string,
+  extraEnv: Record<string, string> = {},
+): Promise<{ app: ElectronApplication; page: Page }> {
+  const app = await electron.launch({
+    args: [APP_DIR],
     env: { ...process.env, VIBE_MISTRO_USER_DATA: userData, ...extraEnv } as Record<string, string>,
   })
   const page = await app.firstWindow()
