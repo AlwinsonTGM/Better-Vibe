@@ -88,6 +88,56 @@ antigravity-chinese); their notices travel with its `THIRD_PARTY_NOTICES.md` abo
 
 ## 3. Runtime dependencies
 
-Third-party npm packages are consumed from their published versions and carry their
-own licences in `node_modules/`. Nothing there is modified or redistributed as
-source in this repository.
+`apps/desktop`'s production dependencies are what electron-builder packs into the
+artifact as `node_modules`. Versions and licences below were read from each installed
+package's own `license` field and cross-checked against `bun.lock` (verified
+2026-12-02):
+
+| Package | Version | Licence |
+|---|---|---|
+| `@lexical/react` | 0.46.0 | MIT |
+| `lexical` | 0.46.0 | MIT |
+| `chokidar` | 5.0.0 | MIT |
+| `electron-updater` | 6.8.11 | MIT |
+| `@lydell/node-pty` and its six `@lydell/node-pty-<platform>-<arch>` prebuilds | 1.2.0-beta.12 | MIT |
+
+All permissive and GPL-3.0-compatible; nothing here is modified, and each package
+ships its own licence file in `node_modules/`. The packaged `app.asar` carries their
+whole closure — 51 packages at 1.0.0, MIT throughout except `semver` (ISC),
+`graceful-fs` and `sax` (BlueOak-1.0.0) and `argparse` (Python-2.0); every one of them
+permits redistribution under the GPL.
+
+### 3.1 Bundled into the renderer
+
+The renderer's libraries are `devDependencies` because vite compiles them into
+`out/renderer`: no `node_modules` copy travels with the artifact (the packaged asar
+holds `out/` plus the 51 packages above, and no `react`, `shiki`, `@xterm`, `@base-ui`
+or `@fontsource-variable` folder), but their compiled code does. All 44 direct
+dependencies of `apps/desktop` are permissive — MIT, ISC, Apache-2.0 (`streamdown`,
+`@streamdown/code`, `@pierre/diffs`, `@pierre/trees`) and one OFL-1.1 typeface pair —
+and each published package carries its own licence text.
+
+The typeface is the one that needs the file itself: **Geist and Geist Mono**
+(`@fontsource-variable/geist`, `@fontsource-variable/geist-mono`, 5.3.0) are
+**OFL-1.1**, © 2024 The Geist Project Authors
+(<https://github.com/vercel/geist-font>), and the OFL requires the copyright notice and
+the licence text to travel *with* the fonts. They do: `electron-builder.yml` copies both
+packages' own `LICENSE` into the bundle as `resources/licenses/geist-OFL-1.1.txt` and
+`resources/licenses/geist-mono-OFL-1.1.txt`, verbatim from the installed package — so a
+font upgrade can never leave a stale licence behind.
+
+### 3.2 What a packaged app carries
+
+Every artifact ships its own licences (`electron-builder.yml` → `extraResources`), which
+is what GPL-3.0 practice asks of a distributed binary and what the Obsidian Prism
+`NOTICE` §7 terms assume the reader can reach. Verified on a packaged Windows build
+(`electron-builder --win --x64 --dir`, 2026-12-02):
+
+- `resources/LICENSE` — this project's GPL-3.0 text;
+- `resources/THIRD_PARTY_NOTICES.md` — this file;
+- `resources/licenses/geist-OFL-1.1.txt`, `resources/licenses/geist-mono-OFL-1.1.txt`;
+- `LICENSE.electron.txt` and `LICENSES.chromium.html` at the bundle root, which
+  electron-builder copies for Electron and Chromium themselves.
+
+The complete corresponding source for the GPL-3.0 work is this repository; Settings →
+About links to it, alongside the version the running bundle reports.
