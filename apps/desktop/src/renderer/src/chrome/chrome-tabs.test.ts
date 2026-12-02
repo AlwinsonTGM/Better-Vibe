@@ -3,6 +3,7 @@ import {
   CHROME_MAX_TABS,
   UNTITLED_TAB,
   deriveChromeTabs,
+  opensInOtherPane,
   panePanelId,
   paneTabId,
   tabTitle,
@@ -190,5 +191,23 @@ describe('tabTitle', () => {
 
   it('cuts mid-word when there is no boundary near the limit', () => {
     expect(tabTitle('aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa')).toBe(`${'a'.repeat(28)}…`)
+  })
+})
+
+describe('opensInOtherPane', () => {
+  it('is a plain click for button 0 without the alt modifier', () => {
+    expect(opensInOtherPane({ altKey: false, button: 0 })).toBe(false)
+  })
+
+  it('is the split gesture for alt+click', () => {
+    expect(opensInOtherPane({ altKey: true, button: 0 })).toBe(true)
+  })
+
+  it('is the split gesture for a middle-click (alt not required)', () => {
+    expect(opensInOtherPane({ altKey: false, button: 1 })).toBe(true)
+  })
+
+  it('leaves the other buttons alone', () => {
+    expect(opensInOtherPane({ altKey: false, button: 2 })).toBe(false)
   })
 })

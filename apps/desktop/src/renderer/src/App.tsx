@@ -465,6 +465,29 @@ export function App(): JSX.Element {
   }
 
   /**
+   * The tab strip's SPLIT-view gesture (V7): show a tab's Thread in the OTHER column.
+   *
+   * A Thread already on screen is left alone — both columns are visible, so there is
+   * nothing to open and a column may never hold the same Thread twice. A tab-only
+   * LIVE Thread goes through `open-in-other-pane`, which keeps the FOCUSED column
+   * where it is (unlike the split button, which always rebuilds around the left one)
+   * and focuses what it just placed; nav follows it, exactly as it does after the
+   * split button. A Thread that is still COLD has no column to go to — hosting it is
+   * what makes it a column — so it takes the ordinary tab path and lands in the
+   * focused column, ready to resume.
+   */
+  function openThreadInOtherPane(workspaceId: string, threadId: string): void {
+    const wts = workspaceThreadStateFor(workspaceThreads, workspaceId)
+    if (wts?.panes.includes(threadId)) return
+    if (!wts || !wts.live.has(threadId)) {
+      selectTabThread(workspaceId, threadId)
+      return
+    }
+    wtDispatch({ type: 'open-in-other-pane', workspaceId, threadId })
+    pointNavigationAt(workspaceId, threadId)
+  }
+
+  /**
    * Split / merge the conversation columns (V6). Splitting opens a SECOND session
    * beside the first: the most recent other open Thread when the Workspace has one,
    * else a fresh draft — so the button always yields two columns to work in. Merging
@@ -1536,6 +1559,7 @@ export function App(): JSX.Element {
         canGoForward={navHistory.future.length > 0}
         onToggleSplit={toggleSplitPane}
         onSelectTab={selectTabThread}
+        onOpenInOtherPane={openThreadInOtherPane}
         chromeActions={chromeActions}
       />
 

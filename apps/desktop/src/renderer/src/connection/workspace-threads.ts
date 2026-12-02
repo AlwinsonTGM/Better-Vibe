@@ -87,6 +87,13 @@ export type WorkspaceThreadsAction =
   | { type: 'split'; workspaceId: string; threadId: string }
   // Collapse a split view onto the FOCUSED pane (the Thread the user is typing in).
   | { type: 'unsplit'; workspaceId: string }
+  // Split-view affordance (V7): put `threadId` in the column the user is NOT focused
+  // in — the far half of an existing split, or the new second column when there is
+  // only one. The focused column keeps what it shows, so the conversation being typed
+  // into never moves; the Thread that WAS in the other column stays open as a tab.
+  // A Thread already on screen is a no-op: a column cannot show it twice, and there is
+  // nothing left to open.
+  | { type: 'open-in-other-pane'; workspaceId: string; threadId: string }
   // A draft's first prompt bound its session (`thread:bound`) — host it live without
   // changing `active`, record the session, and seed THIS Thread's controls (#70) from
   // the bind payload (null on a reuse — keep what's there, don't clobber with null).
@@ -180,6 +187,26 @@ export function workspaceThreadsReducer(
       if (!cur || cur.panes.length < MAX_PANES) return state
       // Collapse onto the FOCUSED pane: the one the user is typing in survives.
       return { ...state, [action.workspaceId]: { ...cur, panes: [cur.active] } }
+    }
+    case 'open-in-other-pane': {
+      const cur = state[action.workspaceId]
+      if (!cur) return state
+      // Nothing to split FROM (see `split`), and a Thread already in a column has
+      // nowhere to go — open it twice and the same session would have two composers.
+      if (cur.panes.length === 0 || cur.panes.includes(action.threadId)) return state
+      const live = cur.live.has(action.threadId)
+        ? cur.live
+        : new Set([...cur.live, action.threadId])
+      // One column: the Thread becomes the second, beside the one already there. A
+      // split: it replaces the column that is NOT focused, so the conversation the
+      // user is working in keeps its place (unlike `split`, which always rebuilds
+      // around the LEFT column and would overwrite the focused right one).
+      const target = cur.panes.length === 1 ? -1 : cur.panes[0] === cur.active ? 1 : 0
+      const panes =
+        target === -1
+          ? [cur.panes[0], action.threadId]
+          : cur.panes.map((pane, slot) => (slot === target ? action.threadId : pane))
+      return { ...state, [action.workspaceId]: { ...cur, live, panes, active: action.threadId } }
     }
     case 'bind': {
       const cur = state[action.workspaceId]

@@ -40,7 +40,14 @@ import {
 } from './chrome-drag'
 import { resolveBranchChip } from './chrome-branch'
 import { resolveChromeStatus, type ChromeStatus } from './chrome-status'
-import { deriveChromeTabs, panePanelId, paneTabId, rovingTabTarget, type ChromeTab } from './chrome-tabs'
+import {
+  deriveChromeTabs,
+  opensInOtherPane,
+  panePanelId,
+  paneTabId,
+  rovingTabTarget,
+  type ChromeTab,
+} from './chrome-tabs'
 import { useGitBranch } from './use-git-branch'
 import { useWindowState } from './use-window-state'
 
@@ -76,6 +83,7 @@ export function ChromeBar({
   onToggleSidebar,
   onNewThread,
   onToggleSplit,
+  onOpenInOtherPane,
   onOpenSearch,
   onOpenSkills,
   onOpenSettings,
@@ -121,6 +129,12 @@ export function ChromeBar({
    * collapses onto the focused pane. Disabled when not provided.
    */
   onToggleSplit?: () => void
+  /**
+   * Show a Thread in the OTHER column (V7): the alt/middle-click gesture on a tab.
+   * Splits when there is only one column, and never puts a Thread on screen twice.
+   * Disabled (falls back to a plain tab click) when not provided.
+   */
+  onOpenInOtherPane?: (workspaceId: string, threadId: string) => void
   onOpenSearch?: () => void
   onOpenSkills?: () => void
   onOpenSettings?: () => void
@@ -247,6 +261,7 @@ export function ChromeBar({
         onSelectThread={onSelectThread}
         onNewThread={onNewThread}
         onToggleSplit={onToggleSplit}
+        onOpenInOtherPane={onOpenInOtherPane}
         splitOpen={splitOpen}
       />
 
@@ -328,7 +343,9 @@ function AppMenu({
  *
  * The two session verbs live here rather than in the App menu because they act on the
  * STRIP: `+` starts a session in the focused pane, and the split toggle adds or removes
- * the second column.
+ * the second column. The strip also carries the split view's own gesture (V7): an
+ * alt-click (or middle-click) on a tab asks for that Thread in the OTHER column — the
+ * split toggle is the same idea without naming a Thread.
  */
 function TabStrip({
   tabs,
@@ -337,6 +354,7 @@ function TabStrip({
   onSelectThread,
   onNewThread,
   onToggleSplit,
+  onOpenInOtherPane,
   splitOpen,
 }: {
   tabs: ChromeTab[]
@@ -345,6 +363,7 @@ function TabStrip({
   onSelectThread: (workspaceId: string, threadId: string) => void
   onNewThread?: () => void
   onToggleSplit?: () => void
+  onOpenInOtherPane?: (workspaceId: string, threadId: string) => void
   splitOpen: boolean
 }): JSX.Element | null {
   // Roving tabindex: the DOM node of each tab, so an arrow key can move REAL focus to
@@ -358,6 +377,21 @@ function TabStrip({
 
   function select(threadId: string): void {
     if (workspaceId) onSelectThread(workspaceId, threadId)
+  }
+
+  /**
+   * One tab activation. A plain click (or Enter/Space) selects; the SPLIT-view gesture
+   * (alt+click, middle-click) asks App for the OTHER column instead, falling back to a
+   * plain select when the shell did not hand that verb over. The ARIA tabs model is
+   * untouched either way: the same tab stays `role="tab"` with its roving tabindex,
+   * and the panel that follows is still the one this tab controls.
+   */
+  function activate(event: MouseEvent<HTMLButtonElement>, threadId: string): void {
+    if (workspaceId && onOpenInOtherPane && opensInOtherPane(event)) {
+      onOpenInOtherPane(workspaceId, threadId)
+      return
+    }
+    select(threadId)
   }
 
   function onTabKeyDown(event: ReactKeyboardEvent<HTMLButtonElement>, threadId: string): void {
@@ -391,11 +425,19 @@ function TabStrip({
               else nodes.current.delete(tab.threadId)
             }}
             title={
-              tab.pane === null
+              (tab.pane === null
                 ? `${tab.title} — opens in the focused column`
-                : `${tab.title} — column ${tab.pane + 1}`
+                : `${tab.title} — column ${tab.pane + 1}`) +
+              // Advertise the gesture only where the shell can honour it.
+              (onOpenInOtherPane ? ' · Alt-click: the other column' : '')
             }
-            onClick={() => select(tab.threadId)}
+            onClick={(event) => activate(event, tab.threadId)}
+            onAuxClick={(event) => {
+              // Middle-click never fires a `click`; without this it would do nothing.
+              if (event.button !== 1) return
+              event.preventDefault()
+              activate(event, tab.threadId)
+            }}
             onKeyDown={(event) => onTabKeyDown(event, tab.threadId)}
             className={cn(
               'group flex h-7.5 max-w-[168px] min-w-0 items-center gap-1.5 px-2.5 text-[12px] outline-none',

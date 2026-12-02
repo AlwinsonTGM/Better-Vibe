@@ -4,6 +4,7 @@ import {
   configFor,
   currentConfigValue,
   draftControls,
+  MAX_PANES,
   initialWorkspaceThreads,
   panesOf,
   reassertions,
@@ -532,6 +533,67 @@ describe('panes (V6: parallel side-by-side sessions)', () => {
       threadId: 'a',
     })
     expect(workspaceThreadsReducer(empty, { type: 'split', workspaceId: 'w1', threadId: 'b' })).toBe(empty)
+  })
+
+  it('open-in-other-pane splits a single column, putting the Thread on the right', () => {
+    const s = workspaceThreadsReducer(connected('a'), {
+      type: 'open-in-other-pane',
+      workspaceId: 'w1',
+      threadId: 'b',
+    })
+    expect(s.w1.panes).toEqual(['a', 'b'])
+    expect(s.w1.active).toBe('b')
+    expect(s.w1.live.has('b')).toBe(true)
+  })
+
+  it('open-in-other-pane replaces the UNFOCUSED column and never moves the focused one', () => {
+    // Focus the LEFT column: the Thread lands on the right, beside it.
+    let s = connected('a')
+    s = workspaceThreadsReducer(s, { type: 'split', workspaceId: 'w1', threadId: 'b' })
+    s = workspaceThreadsReducer(s, { type: 'select', workspaceId: 'w1', threadId: 'a' })
+    s = workspaceThreadsReducer(s, { type: 'open-in-other-pane', workspaceId: 'w1', threadId: 'c' })
+    expect(s.w1.panes).toEqual(['a', 'c'])
+    expect(s.w1.active).toBe('c')
+
+    // Focus the RIGHT column: the Thread lands on the LEFT, which `split` would not do.
+    let r = connected('a')
+    r = workspaceThreadsReducer(r, { type: 'split', workspaceId: 'w1', threadId: 'b' })
+    r = workspaceThreadsReducer(r, { type: 'open-in-other-pane', workspaceId: 'w1', threadId: 'c' })
+    expect(r.w1.panes).toEqual(['c', 'b'])
+    expect(r.w1.active).toBe('c')
+  })
+
+  it('open-in-other-pane refuses to put a Thread on screen twice', () => {
+    let s = connected('a')
+    s = workspaceThreadsReducer(s, { type: 'split', workspaceId: 'w1', threadId: 'b' })
+    // The only column's Thread, and the other column's Thread, both already have a place.
+    expect(workspaceThreadsReducer(s, { type: 'open-in-other-pane', workspaceId: 'w1', threadId: 'a' })).toBe(s)
+    expect(workspaceThreadsReducer(s, { type: 'open-in-other-pane', workspaceId: 'w1', threadId: 'b' })).toBe(s)
+  })
+
+  it('open-in-other-pane is a no-op with no column to split from or no connection', () => {
+    const empty = workspaceThreadsReducer(connected('a'), {
+      type: 'remove',
+      workspaceId: 'w1',
+      threadId: 'a',
+    })
+    expect(
+      workspaceThreadsReducer(empty, { type: 'open-in-other-pane', workspaceId: 'w1', threadId: 'b' }),
+    ).toBe(empty)
+    const s = connected('a')
+    expect(
+      workspaceThreadsReducer(s, { type: 'open-in-other-pane', workspaceId: 'w9', threadId: 'b' }),
+    ).toBe(s)
+  })
+
+  it('open-in-other-pane keeps MAX_PANES semantics (still two columns)', () => {
+    let s = connected('a')
+    s = workspaceThreadsReducer(s, { type: 'split', workspaceId: 'w1', threadId: 'b' })
+    s = workspaceThreadsReducer(s, { type: 'open-in-other-pane', workspaceId: 'w1', threadId: 'c' })
+    s = workspaceThreadsReducer(s, { type: 'open-in-other-pane', workspaceId: 'w1', threadId: 'd' })
+    expect(s.w1.panes).toHaveLength(MAX_PANES)
+    // The Thread left behind stays open as a tab — the set of live Threads only grows.
+    expect([...s.w1.live].sort()).toEqual(['a', 'b', 'c', 'd'])
   })
 
   it('panesOf is empty for an unconnected or unselected Workspace', () => {

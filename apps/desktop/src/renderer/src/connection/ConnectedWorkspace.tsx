@@ -1,4 +1,4 @@
-import { type JSX, type ReactNode } from 'react'
+import { Fragment, useState, type JSX, type ReactNode } from 'react'
 import type {
   AuthMethod,
   ThreadAgentControls,
@@ -16,6 +16,8 @@ import type { ThreadStatusMap } from '../conversation/thread-status'
 import { cn } from '../lib/utils'
 import { SurfacePanel } from '../side-panel/SurfacePanel'
 import type { SideThreadLifecycle } from '../side-panel/side-panel-store'
+import { SplitDivider } from './SplitDivider'
+import { getSplitRatio, setSplitRatio } from './split-ratio-store'
 
 /**
  * One conversation COLUMN (V6): a Thread shown beside its neighbour in split view, or
@@ -65,8 +67,11 @@ export interface ConversationPane {
  * isn't hosted on this session's agent, read-only from JSONL (`ColdThread`).
  *
  * SPLIT VIEW is just the same column rendered twice: two panes sit side by side under
- * one shared side panel, divided by a single border. More than two is refused upstream
- * (`MAX_PANES`) — the third session stays a tab.
+ * one shared side panel, divided by a draggable seam (`SplitDivider`, V7) that carries
+ * the user's width ratio — persisted per window in localStorage (`split-ratio-store`)
+ * and honoured on every remount, so the layout survives a Workspace switch, a reload
+ * and an app restart. More than two is refused upstream (`MAX_PANES`) — the third
+ * session stays a tab.
  *
  * It stays MOUNTED (hidden) for a background Workspace so its turn keeps streaming.
  * The sidebar's per-Thread streaming / needs-attention indicators no longer depend on
@@ -140,88 +145,107 @@ export function ConnectedWorkspace({
   threadStatuses: ThreadStatusMap
 }): JSX.Element {
   const focused = panes.find((pane) => pane.focused) ?? panes[0]
+  // The split view's width ratio (V7), read from localStorage on mount so a remount — a
+  // Workspace switch, a reload, a restart — restores the layout the user dragged to.
+  const [ratio, setRatio] = useState(() => getSplitRatio(window.localStorage))
+  const split = panes.length > 1
+  /** Persist the settled ratio (a drag end, a keystroke); best-effort by design. */
+  function commitRatio(next: number): void {
+    setSplitRatio(window.localStorage, next)
+  }
   return (
     // h-full on the row + chat column completes the height chain from <main> down to
     // `.conv` (100%): the transcript scrolls internally and the Composer pins to the
     // bottom. The row is FULL-BLEED (t3code): each chat column carries the p-6 that
-    // <main> used to, and the panel sits flush against them — its border-l is the only
-    // separator — stretching the full height to the window edges.
+    // <main> used to, and the panel sits flush against them — the split seam (or, with
+    // one column, the panel's border-l) is the separator — stretching to the window
+    // edges.
     <div className="flex h-full min-h-0 flex-1">
-      {panes.map((pane) => (
-        <section
-          key={pane.conversationKey}
-          id={panePanelId(pane.thread.id)}
-          role="tabpanel"
-          aria-labelledby={paneTabId(pane.thread.id)}
-          // The focused pane is a tab stop so Tab from the tab strip lands in the
-          // column the user is working in; the others are reachable only by clicking
-          // (or by focusing them, which makes them the focused pane).
-          tabIndex={pane.focused ? 0 : -1}
-          data-pane-slot={panes.indexOf(pane)}
-          data-pane-focused={pane.focused || undefined}
-          // Capture phase: the column takes focus BEFORE the click reaches a composer,
-          // so the first keystroke of a click-into-the-other-pane never goes to the
-          // wrong Thread's session.
-          onPointerDownCapture={() => {
-            if (!pane.focused) onFocusPane(pane.thread.id)
-          }}
-          className={cn(
-            'flex h-full min-h-0 min-w-0 flex-1 flex-col gap-3 p-6 outline-none',
-            // The column arrives on Prism's everyday spring (`motion-tokens.css`): the
-            // section is keyed by `conversationKey`, so loading another Thread into this
-            // column remounts it and the arrival plays — that is the tab switch's motion.
-            'bv-pane-enter',
-            // One seam between the columns, and an accent seam around the focused one:
-            // in split view the active column must be readable at a glance.
-            panes.indexOf(pane) > 0 && 'border-l border-border',
-            pane.focused && panes.length > 1
-              ? 'shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--bv-primary)_28%,transparent)]'
-              : undefined,
+      {panes.map((pane, slot) => (
+        <Fragment key={pane.conversationKey}>
+          {/* The draggable seam (V7), only in split view and only before the right-hand
+              column: it owns the divider the columns used to draw as a border, and
+              carries the persisted ratio into the columns' flex growth below. */}
+          {split && slot > 0 && (
+            <SplitDivider ratio={ratio} onChange={setRatio} onCommit={commitRatio} />
           )}
-        >
-          {pane.live ? (
-            <Conversation
-              key={pane.conversationKey}
-              thread={{
-                agentId: connection.agentId,
-                threadId: pane.thread.id,
-                workspaceId: connection.workspaceId,
-                workspaceDir: connection.workspaceDir,
-                sessionId: pane.seedSessionId,
-                title: pane.thread.title,
-              }}
-              bot={pane.bot}
-              botActions={pane.botActions}
-              // A Bot's behaviour is its profile (ADR-0027 decision 5), so it gets no
-              // Mode / Model / Reasoning-effort picker: the Mode axis is exactly where
-              // its persona is selected, and a picker there is a one-click way to
-              // silently switch off the personality the user configured.
-              modes={pane.bot ? null : (pane.controls?.modes ?? null)}
-              models={pane.bot ? null : (pane.controls?.models ?? null)}
-              reasoningEffort={pane.bot ? null : (pane.controls?.reasoningEffort ?? null)}
-              onSetConfig={(axis, value, sessionId) =>
-                onSetConfig(pane.thread.id, axis, value, sessionId)
-              }
-              onAuthExpired={onAuthExpired}
-              onBound={(sessionId, boundControls) =>
-                onBound(pane.thread.id, sessionId, boundControls)
-              }
-              // The Thread's standing intent, so main applies it pre-prompt (the
-              // bind re-assert then no-ops on the already-matching values).
-              controlIntent={pane.controlIntent}
-              // A background Workspace stays mounted for streaming, but selection UI
-              // portals outside its hidden wrapper. Only the on-screen owner may mount it.
-              onAskInSideThread={isActive ? onAskInSideThread : undefined}
-            />
-          ) : (
-            <ColdThread
-              key={pane.thread.id}
-              thread={pane.thread}
-              onClose={onCloseCold}
-              onContinue={() => onContinue(pane.thread.id)}
-            />
-          )}
-        </section>
+          <section
+            id={panePanelId(pane.thread.id)}
+            role="tabpanel"
+            aria-labelledby={paneTabId(pane.thread.id)}
+            // The focused pane is a tab stop so Tab from the tab strip lands in the
+            // column the user is working in; the others are reachable only by clicking
+            // (or by focusing them, which makes them the focused pane).
+            tabIndex={pane.focused ? 0 : -1}
+            data-pane-slot={slot}
+            data-pane-focused={pane.focused || undefined}
+            // The user's width ratio, as flex growth over the two columns' `flex-1`
+            // basis: the seam moves the split, and both columns keep their minimum at 0
+            // so neither can overflow the row.
+            style={split ? { flexGrow: slot === 0 ? ratio : 1 - ratio } : undefined}
+            // Capture phase: the column takes focus BEFORE the click reaches a composer,
+            // so the first keystroke of a click-into-the-other-pane never goes to the
+            // wrong Thread's session.
+            onPointerDownCapture={() => {
+              if (!pane.focused) onFocusPane(pane.thread.id)
+            }}
+            className={cn(
+              'flex h-full min-h-0 min-w-0 flex-1 flex-col gap-3 p-6 outline-none',
+              // The column arrives on Prism's everyday spring (`motion-tokens.css`): the
+              // section is keyed by `conversationKey`, so loading another Thread into this
+              // column remounts it and the arrival plays — that is the tab switch's motion.
+              'bv-pane-enter',
+              // An accent seam around the focused one: in split view the active column
+              // must be readable at a glance.
+              pane.focused && split
+                ? 'shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--bv-primary)_28%,transparent)]'
+                : undefined,
+            )}
+          >
+            {pane.live ? (
+              <Conversation
+                key={pane.conversationKey}
+                thread={{
+                  agentId: connection.agentId,
+                  threadId: pane.thread.id,
+                  workspaceId: connection.workspaceId,
+                  workspaceDir: connection.workspaceDir,
+                  sessionId: pane.seedSessionId,
+                  title: pane.thread.title,
+                }}
+                bot={pane.bot}
+                botActions={pane.botActions}
+                // A Bot's behaviour is its profile (ADR-0027 decision 5), so it gets no
+                // Mode / Model / Reasoning-effort picker: the Mode axis is exactly where
+                // its persona is selected, and a picker there is a one-click way to
+                // silently switch off the personality the user configured.
+                modes={pane.bot ? null : (pane.controls?.modes ?? null)}
+                models={pane.bot ? null : (pane.controls?.models ?? null)}
+                reasoningEffort={pane.bot ? null : (pane.controls?.reasoningEffort ?? null)}
+                onSetConfig={(axis, value, sessionId) =>
+                  onSetConfig(pane.thread.id, axis, value, sessionId)
+                }
+                onAuthExpired={onAuthExpired}
+                onBound={(sessionId, boundControls) =>
+                  onBound(pane.thread.id, sessionId, boundControls)
+                }
+                // The Thread's standing intent, so main applies it pre-prompt (the
+                // bind re-assert then no-ops on the already-matching values).
+                controlIntent={pane.controlIntent}
+                // A background Workspace stays mounted for streaming, but selection UI
+                // portals outside its hidden wrapper. Only the on-screen owner may mount it.
+                onAskInSideThread={isActive ? onAskInSideThread : undefined}
+              />
+            ) : (
+              <ColdThread
+                key={pane.thread.id}
+                thread={pane.thread}
+                onClose={onCloseCold}
+                onContinue={() => onContinue(pane.thread.id)}
+              />
+            )}
+          </section>
+        </Fragment>
       ))}
       {/* The right side panel (#193, ADR-0013): a t3code Sheet/tab surface stack, header-
           toggled and closed by default. Open Surfaces show as tabs (Review re-homes the

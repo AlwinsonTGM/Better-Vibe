@@ -83,6 +83,19 @@ export function panePanelId(threadId: string): string {
   return `conversation-pane-${threadId}`
 }
 
+/**
+ * The tab strip's SPLIT-VIEW gesture (V7): alt+click — the modifier a keyboard user can
+ * reach — or a middle-click asks for the tab's Thread in the OTHER column instead of
+ * the focused one, splitting when there is only one column. Read from the two event
+ * fields that carry it, so the bar's handlers stay a one-line call and the gesture is
+ * pinned by a test rather than by a click in the e2e suite.
+ *
+ * A plain click (button 0, no alt) is untouched: it keeps meaning "focus that column".
+ */
+export function opensInOtherPane(event: { altKey: boolean; button: number }): boolean {
+  return event.altKey || event.button === 1
+}
+
 /** The DOM id of the tab that controls {@link panePanelId}'s panel. */
 export function paneTabId(threadId: string): string {
   return `conversation-tab-${threadId}`

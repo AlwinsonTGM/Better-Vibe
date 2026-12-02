@@ -68,6 +68,7 @@ export function Shell({
   canGoForward,
   onToggleSplit,
   onSelectTab,
+  onOpenInOtherPane,
   chromeActions,
 }: {
   /** Whether the left sidebar is collapsed (#127) — animate its width to 0 (still mounted). */
@@ -140,6 +141,13 @@ export function Shell({
    * (it would discard an empty draft the user can see in the other column).
    */
   onSelectTab: (workspaceId: string, threadId: string) => void
+  /**
+   * Show a tab's Thread in the OTHER column (V7): the strip's alt/middle-click
+   * gesture. Separate from `onSelectTab` for the same reason that one is separate
+   * from a sidebar click — it must not run the abandon-draft reconciliation, and it
+   * decides which column changes.
+   */
+  onOpenInOtherPane: (workspaceId: string, threadId: string) => void
   /** App-owned right-cluster controls (open-in-editor, side panel, terminal). */
   chromeActions: ReactNode
 }): JSX.Element {
@@ -215,6 +223,7 @@ export function Shell({
         onSelectThread={onSelectTab}
         onNewThread={onNewThread}
         onToggleSplit={onToggleSplit}
+        onOpenInOtherPane={onOpenInOtherPane}
         onOpenSearch={onOpenSearch}
         onOpenSkills={onOpenSkills}
         onOpenSettings={onOpenSettings}
