@@ -2,6 +2,9 @@
 #   macOS  — signed + notarized arm64 DMG (download button) + ZIP (electron-updater).
 #   Linux  — x64 AppImage (download button + self-update via latest-linux.yml) + .deb
 #            (apt users; no self-update). Built unsigned on ubuntu-latest.
+#   Windows — x64 NSIS setup (download button + self-update via latest.yml), a per-user
+#            one-click install (no admin). Unsigned until a code-signing cert exists, so
+#            other machines will see a SmartScreen "unknown publisher" warning.
 appId: com.bettervibe.desktop
 productName: Better-Vibe
 
@@ -16,6 +19,10 @@ directories:
 
 files:
   - out/**
+  # main/index.ts resolves APP_ICON_PNG to `../../resources/icon.png` from out/main —
+  # without this entry that path only exists in dev, and the packaged window silently
+  # falls back to the exe/AppImage icon.
+  - resources/icon.png
 
 # @lydell/node-pty ships a prebuilt N-API binary per platform (darwin/linux/win,
 # x64/arm64) as separate optionalDependency packages — one `pty.node` that runs
@@ -93,3 +100,14 @@ linux:
   # arch-less: Better-Vibe.AppImage (the button + electron-updater feed) and
   # Better-Vibe.deb. Overrides the top-level `${arch}` template for Linux only.
   artifactName: Better-Vibe.${ext}
+
+win:
+  target:
+    - target: nsis
+      arch:
+        - x64
+  icon: icon.ico
+  # No `nsis:` block on purpose: electron-builder's defaults are the intended UX —
+  # one-click per-user install (no UAC) that launches the app, plus latest.yml for
+  # electron-updater. The artifact is Better-Vibe-x64.exe via the top-level template
+  # (versionless, same permanent-download-button trick as mac).
