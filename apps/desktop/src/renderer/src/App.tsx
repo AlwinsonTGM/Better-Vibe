@@ -1189,6 +1189,7 @@ export function App(): JSX.Element {
       return (
         <Conversation
           key={threadId}
+          stageSlot="side"
           thread={{
             agentId: conn.agentId,
             threadId,
