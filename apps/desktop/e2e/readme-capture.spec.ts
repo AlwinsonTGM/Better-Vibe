@@ -39,9 +39,18 @@ test.beforeAll(async () => {
 })
 
 test('capture the app stills', async () => {
-  const userData = await seedProfile({ thread: false })
+  // Time is FROZEN for the gallery, like the smoke baselines: the hero greets by
+  // time of day, so an unfrozen capture silently rewrites the committed still
+  // whenever someone re-captures in another time band. One pinned late-night
+  // instant (matching the smoke baselines, and the reference screen the hero was
+  // modeled on) keeps the set reproducible; the seeded metadata is relative to
+  // the same instant so the "5m"/"now" labels stay stable too.
+  const FIXED_NOW = Date.parse('2026-12-03T23:04:00')
+  const userData = await seedProfile({ thread: false, now: FIXED_NOW })
   const { app, page } = await launch(userData, FAKE_ENV)
   try {
+    await page.clock.setFixedTime(FIXED_NOW)
+    await page.reload()
     await page.emulateMedia({ reducedMotion: 'reduce' })
 
     // The new-chat hero (the liquid-glass wave's flagship frame): the cold open of a

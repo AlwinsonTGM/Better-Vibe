@@ -97,6 +97,14 @@ export async function launchAsApp(
 export async function seedProfile(options: {
   thread: boolean
   files?: Readonly<Record<string, string>>
+  /**
+   * The instant the seeded metadata is relative to (defaults to `Date.now()`).
+   * Pass a FIXED epoch together with `page.clock.setFixedTime` to make the
+   * time-dependent UI — the hero's time-of-day greeting, the "5m" relative
+   * labels — deterministic across runs, which screenshot baselines need (a
+   * baseline captured at "Late night" must not fail at "Good morning").
+   */
+  now?: number
 }): Promise<string> {
   const userData = await mkdtemp(join(tmpdir(), 'vibe-mistro-e2e-'))
   // A STABLE basename inside the random temp dir: a connect re-upserts the
@@ -109,7 +117,7 @@ export async function seedProfile(options: {
     await mkdir(dirname(absolutePath), { recursive: true })
     await writeFile(absolutePath, contents)
   }
-  const now = Date.now()
+  const now = options.now ?? Date.now()
   await writeFile(
     join(userData, 'metadata.json'),
     JSON.stringify({

@@ -15,7 +15,17 @@ import { assertBuilt, launch, seedProfile } from './launch'
  * row, so no `vibe-acp` is ever spawned and the suite runs the same on a
  * machine without Vibe installed. The LIVE states run against the scripted
  * fake agent in `live.spec.ts` (slice 2).
+ *
+ * TIME IS FROZEN. The new-chat hero greets by time of day ("Late night" /
+ * "Good morning" / …), so a baseline pair captured at 1 a.m. fails at 10 a.m.
+ * on ~340 pixels of greeting text. Both tests pin the renderer's clock
+ * (`page.clock.setFixedTime`) and seed the profile's metadata against the same
+ * instant, which also pins the "5m"/"now" relative labels: one fixed
+ * wall-clock moment, one stable baseline, forever.
  */
+
+/** The pinned instant for these baselines: late night, matching their look. */
+const FIXED_NOW = Date.parse('2026-12-03T23:04:00')
 
 test.beforeAll(() => {
   assertBuilt()
@@ -25,6 +35,10 @@ test('first run: shell chrome + empty state render', async () => {
   const userData = await mkdtemp(join(tmpdir(), 'vibe-mistro-e2e-'))
   const { app, page } = await launch(userData)
   try {
+    // Freeze the renderer's Date, then reload so the greeting — computed at the
+    // empty state's mount — is painted from the pinned hour.
+    await page.clock.setFixedTime(FIXED_NOW)
+    await page.reload()
     await expect(page.getByText('New chat')).toBeVisible()
     await expect(page.getByText('Projects')).toBeVisible()
     await expect(page).toHaveScreenshot('first-run.png')
@@ -34,9 +48,11 @@ test('first run: shell chrome + empty state render', async () => {
 })
 
 test('seeded profile: sidebar lists the persisted Workspace and its Thread', async () => {
-  const userData = await seedProfile({ thread: true })
+  const userData = await seedProfile({ thread: true, now: FIXED_NOW })
   const { app, page } = await launch(userData)
   try {
+    await page.clock.setFixedTime(FIXED_NOW)
+    await page.reload()
     await expect(page.locator('aside').first().getByText('seeded-project')).toBeVisible()
     // Expanding the project is SAFE: the header row is the fold trigger and
     // folding is peek-only — it never connects. But do NOT click the thread row

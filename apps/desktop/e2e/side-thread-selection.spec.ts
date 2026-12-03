@@ -175,21 +175,25 @@ test('Message selection eligibility, dismissal, and activation preserve user-vis
     const { user, agent, composer } = await establishConversation(page)
     const toolbar = page.getByRole('toolbar', { name: 'Message selection actions' })
 
-    // A real pointer drag inside agent prose exposes the sole action.
-    const pointerTarget = await textRangePoints(agent, 'fully deterministic')
-    await page.mouse.move(pointerTarget.start.x, pointerTarget.start.y)
-    await page.mouse.down()
-    await page.mouse.move(pointerTarget.end.x, pointerTarget.end.y, { steps: 8 })
-    await page.mouse.up()
+    // A real pointer drag inside agent prose exposes the sole action. The drag is
+    // RETRIED as a whole inside the poll: a markdown re-render landing mid-drag
+    // replaces the text node under the pointer and truncates the selection (the
+    // selection then reads partway, e.g. "fully d"), so each attempt re-measures
+    // the range and performs a fresh drag rather than waiting for a stale one.
     await expect
-      .poll(() =>
-        page.evaluate(() => {
+      .poll(async () => {
+        const pointerTarget = await textRangePoints(agent, 'fully deterministic')
+        await page.mouse.move(pointerTarget.start.x, pointerTarget.start.y)
+        await page.mouse.down()
+        await page.mouse.move(pointerTarget.end.x, pointerTarget.end.y, { steps: 8 })
+        await page.mouse.up()
+        return page.evaluate(() => {
           const getSelection = Reflect.get(globalThis, 'getSelection') as
             | (() => { toString(): string } | null)
             | undefined
           return getSelection?.call(globalThis)?.toString() ?? ''
-        }),
-      )
+        })
+      })
       .toContain('fully deterministic')
     await expect(toolbar).toBeVisible()
     await expect(toolbar.getByRole('button')).toHaveCount(1)
