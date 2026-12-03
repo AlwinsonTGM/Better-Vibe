@@ -1,4 +1,13 @@
-import { useEffect, useReducer, useRef, useState, type JSX, type ReactNode } from 'react'
+import {
+  lazy,
+  Suspense,
+  useEffect,
+  useReducer,
+  useRef,
+  useState,
+  type JSX,
+  type ReactNode,
+} from 'react'
 import type {
   AuthMethod,
   BotRecord,
@@ -60,8 +69,6 @@ import {
 import { PanelRight, Terminal } from 'lucide-react'
 import { IconButton } from './ui/icon-button'
 import { OpenInEditorButton } from './editors/OpenInEditorButton'
-import { SearchPalette } from './search/SearchPalette'
-import { SkillsView } from './skills/SkillsView'
 import { Shell, type WorkspaceFlags } from './shell/Shell'
 import { firstRunState } from './shell/first-run'
 import {
@@ -99,17 +106,41 @@ import { botBeingRead, deriveBotRows, markBotMeta, type BotSidebarRow } from './
 import { getBotsSeen, markBotSeen } from './bots/bot-seen-store'
 import { useBots } from './bots/use-bots'
 import type { BotHeaderActions, BotIdentity } from './bots/BotHeader'
-import { BotFormView } from './bots/BotFormView'
 import type { BotFormTarget } from './bots/bot-form'
-import { RoutineFormView } from './routines/RoutineFormView'
-import { RoutinesSection } from './routines/RoutinesSection'
 import { useRoutines } from './routines/use-routines'
 import type { RoutineFormTarget } from './routines/routine-form'
 import { useBotLifecycle } from './bots/use-bot-lifecycle'
 import { conversationViewKey, initialConversationEpochs } from './bots/conversation-reset'
 import { EmptyState } from './shell/EmptyState'
 import { ColdOutlet, TransientOutlet } from './shell/Outlet'
-import { SettingsView } from './settings/SettingsView'
+
+/**
+ * Code-split rendering (perf: first-open main-thread work). Every view below is a
+ * ROUTED overlay — Settings, Skills, the Bot form, the Routine editor/section and the
+ * ⌘K palette — so none of it is on the FIRST PAINT (Shell + the conversation outlet).
+ * Imported statically they used to be evaluated in full on launch, in the same 5.5 MB
+ * chunk as the conversation; as `lazy` entries rollup emits them as their own chunks
+ * that are fetched when the view is actually opened. The named-export modules map to a
+ * default export here, keeping the components' own signatures (props included) intact.
+ */
+const SettingsView = lazy(() =>
+  import('./settings/SettingsView').then((m) => ({ default: m.SettingsView })),
+)
+const SkillsView = lazy(() =>
+  import('./skills/SkillsView').then((m) => ({ default: m.SkillsView })),
+)
+const SearchPalette = lazy(() =>
+  import('./search/SearchPalette').then((m) => ({ default: m.SearchPalette })),
+)
+const BotFormView = lazy(() =>
+  import('./bots/BotFormView').then((m) => ({ default: m.BotFormView })),
+)
+const RoutineFormView = lazy(() =>
+  import('./routines/RoutineFormView').then((m) => ({ default: m.RoutineFormView })),
+)
+const RoutinesSection = lazy(() =>
+  import('./routines/RoutinesSection').then((m) => ({ default: m.RoutinesSection })),
+)
 
 /** A stable empty live-set for Workspaces with no live-state yet (no re-alloc). */
 const NO_LIVE: ReadonlySet<string> = new Set()
@@ -1316,173 +1347,184 @@ export function App(): JSX.Element {
           </div>
         )
       })}
-      {inSettings ? (
-        <div className="p-6">
-          <SettingsView
-          detect={detect}
-          loading={loading}
-          onRecheck={() => void runDetect()}
-          onClose={() => navDispatch({ type: 'close-settings' })}
-          account={
-            // The signed-in account for the selected Workspace's warm agent, when
-            // one is connected — else null (Account shows "not connected"). Guarded
-            // behind the connected check so `selected.thread` is safe to read.
-            selected.status === 'connected'
-              ? {
-                  agentId: selected.thread.agentId,
-                  authMethods: selected.thread.authMethods,
-                  signOutAvailable: selected.thread.signOutAvailable,
+        {/* One Suspense boundary for the ROUTED overlay views — Settings, Skills, the
+            Bot form, the Routine editor. Each is a `lazy` chunk (see the declarations
+            after the imports), so opening one fetches its code first; the fallback
+            reproduces the overlay's own padding, so the chrome bar and sidebar never
+            move while it loads. Everything outside this boundary — the keep-mounted
+            connected Workspaces above and the cold/transient outlet below — is static
+            and never suspends. */}
+        <Suspense fallback={<div className="p-6" aria-busy="true" />}>
+          {inSettings ? (
+            <div className="p-6">
+              <SettingsView
+              detect={detect}
+              loading={loading}
+              onRecheck={() => void runDetect()}
+              onClose={() => navDispatch({ type: 'close-settings' })}
+              account={
+                // The signed-in account for the selected Workspace's warm agent, when
+                // one is connected — else null (Account shows "not connected"). Guarded
+                // behind the connected check so `selected.thread` is safe to read.
+                selected.status === 'connected'
+                  ? {
+                      agentId: selected.thread.agentId,
+                      authMethods: selected.thread.authMethods,
+                      signOutAvailable: selected.thread.signOutAvailable,
+                    }
+                  : null
+              }
+              onSignedOut={(authMethods) => {
+                // After sign-out drop that Workspace to its sign-in panel (same warm
+                // agent) and close Settings, landing the user on the sign-in view.
+                if (selected.status !== 'connected') return
+                toSignInPanel(
+                  selected.thread.workspaceId,
+                  selected.thread.agentId,
+                  selected.thread.workspaceDir,
+                  authMethods,
+                )
+                navDispatch({ type: 'close-settings' })
+              }}
+            />
+            </div>
+          ) : inBotForm && botFormTarget ? (
+            <div className="p-6">
+              <BotFormView
+                // Keyed by the WHOLE target so switching from create to edit, between
+                // two Bots, or between two Projects starts a fresh form rather than
+                // leaving a mounted one seeded from the target it opened with.
+                key={
+                  botFormTarget.mode === 'edit'
+                    ? `edit:${botFormTarget.threadId}`
+                    : `create:${botFormTarget.workspaceId ?? ''}`
                 }
-              : null
-          }
-          onSignedOut={(authMethods) => {
-            // After sign-out drop that Workspace to its sign-in panel (same warm
-            // agent) and close Settings, landing the user on the sign-in view.
-            if (selected.status !== 'connected') return
-            toSignInPanel(
-              selected.thread.workspaceId,
-              selected.thread.agentId,
-              selected.thread.workspaceDir,
-              authMethods,
-            )
-            navDispatch({ type: 'close-settings' })
-          }}
-        />
-        </div>
-      ) : inBotForm && botFormTarget ? (
-        <div className="p-6">
-          <BotFormView
-            // Keyed by the WHOLE target so switching from create to edit, between
-            // two Bots, or between two Projects starts a fresh form rather than
-            // leaving a mounted one seeded from the target it opened with.
-            key={
-              botFormTarget.mode === 'edit'
-                ? `edit:${botFormTarget.threadId}`
-                : `create:${botFormTarget.workspaceId ?? ''}`
-            }
-            target={botFormTarget}
-            bots={bots}
-            workspaces={recents}
-            onCreate={botLifecycle.createBot}
-            onSave={botLifecycle.saveBot}
-            onDelete={botLifecycle.deleteBot}
-            onClose={() => navDispatch({ type: 'close-bot-form' })}
-            routines={(bot) => (
-              <RoutinesSection
-                threadId={bot.threadId}
+                target={botFormTarget}
+                bots={bots}
+                workspaces={recents}
+                onCreate={botLifecycle.createBot}
+                onSave={botLifecycle.saveBot}
+                onDelete={botLifecycle.deleteBot}
+                onClose={() => navDispatch({ type: 'close-bot-form' })}
+                routines={(bot) => (
+                  <Suspense fallback={null}>
+                    <RoutinesSection
+                      threadId={bot.threadId}
+                      routines={routines.routines}
+                      onAdd={() =>
+                        navDispatch({
+                          type: 'open-routine-form',
+                          target: { mode: 'create', threadId: bot.threadId },
+                        })
+                      }
+                      onEdit={(routineId) =>
+                        navDispatch({
+                          type: 'open-routine-form',
+                          target: { mode: 'edit', threadId: bot.threadId, routineId },
+                        })
+                      }
+                      // Pause / resume and the repair are one-field writes, so they happen
+                      // from the row rather than costing a trip through the editor. Each
+                      // resolves with the problems to SHOW (#447 review, D2) — a refused
+                      // write must never be a console line alone.
+                      onSetActive={async (routine, active) => {
+                        const result = await routines.updateRoutine({ id: routine.id, active })
+                        return result.ok ? [] : result.problems
+                      }}
+                      onAllowCommand={async (routine, command) => {
+                        const result = await routines.updateRoutine({
+                          id: routine.id,
+                          // The exact invocation the gate refused, appended to what the
+                          // user already listed. Never seeded, never rewritten (ADR-0028
+                          // part 4): this is the one explicit action that widens the list.
+                          allowedCommands: [...routine.allowedCommands, command],
+                        })
+                        return result.ok ? [] : result.problems
+                      }}
+                      onDelete={async (routine) =>
+                        (await routines.deleteRoutine(routine.id))
+                          ? []
+                          : ['That routine could not be deleted.']
+                      }
+                    />
+                  </Suspense>
+                )}
+              />
+            </div>
+          ) : inRoutineForm && routineFormTarget ? (
+            <div className="p-6">
+              <RoutineFormView
+                // Keyed by the WHOLE target, like the Bot form: switching between two
+                // routines starts a fresh editor rather than re-seeding a mounted one.
+                key={
+                  routineFormTarget.mode === 'edit'
+                    ? `edit:${routineFormTarget.routineId}`
+                    : `create:${routineFormTarget.threadId}`
+                }
+                target={routineFormTarget}
                 routines={routines.routines}
-                onAdd={() =>
-                  navDispatch({
-                    type: 'open-routine-form',
-                    target: { mode: 'create', threadId: bot.threadId },
-                  })
-                }
-                onEdit={(routineId) =>
-                  navDispatch({
-                    type: 'open-routine-form',
-                    target: { mode: 'edit', threadId: bot.threadId, routineId },
-                  })
-                }
-                // Pause / resume and the repair are one-field writes, so they happen
-                // from the row rather than costing a trip through the editor. Each
-                // resolves with the problems to SHOW (#447 review, D2) — a refused
-                // write must never be a console line alone.
-                onSetActive={async (routine, active) => {
-                  const result = await routines.updateRoutine({ id: routine.id, active })
-                  return result.ok ? [] : result.problems
-                }}
-                onAllowCommand={async (routine, command) => {
-                  const result = await routines.updateRoutine({
-                    id: routine.id,
-                    // The exact invocation the gate refused, appended to what the
-                    // user already listed. Never seeded, never rewritten (ADR-0028
-                    // part 4): this is the one explicit action that widens the list.
-                    allowedCommands: [...routine.allowedCommands, command],
-                  })
-                  return result.ok ? [] : result.problems
-                }}
+                botName={bots.find((b) => b.threadId === routineFormTarget.threadId)?.name ?? 'This Bot'}
+                onCreate={routines.createRoutine}
+                onSave={routines.updateRoutine}
                 onDelete={async (routine) =>
                   (await routines.deleteRoutine(routine.id))
-                    ? []
+                    ? // A delete leaves nothing to edit, so the editor closes onto the
+                      // Bot form the routine was listed in.
+                      (navDispatch({ type: 'close-routine-form' }), [])
                     : ['That routine could not be deleted.']
                 }
+                onClose={() => navDispatch({ type: 'close-routine-form' })}
               />
-            )}
-          />
-        </div>
-      ) : inRoutineForm && routineFormTarget ? (
-        <div className="p-6">
-          <RoutineFormView
-            // Keyed by the WHOLE target, like the Bot form: switching between two
-            // routines starts a fresh editor rather than re-seeding a mounted one.
-            key={
-              routineFormTarget.mode === 'edit'
-                ? `edit:${routineFormTarget.routineId}`
-                : `create:${routineFormTarget.threadId}`
-            }
-            target={routineFormTarget}
-            routines={routines.routines}
-            botName={bots.find((b) => b.threadId === routineFormTarget.threadId)?.name ?? 'This Bot'}
-            onCreate={routines.createRoutine}
-            onSave={routines.updateRoutine}
-            onDelete={async (routine) =>
-              (await routines.deleteRoutine(routine.id))
-                ? // A delete leaves nothing to edit, so the editor closes onto the
-                  // Bot form the routine was listed in.
-                  (navDispatch({ type: 'close-routine-form' }), [])
-                : ['That routine could not be deleted.']
-            }
-            onClose={() => navDispatch({ type: 'close-routine-form' })}
-          />
-        </div>
-      ) : inSkills ? (
-        <div className="p-6">
-          <SkillsView
-            // The selected Workspace's dir feeds the PROJECT skill dirs; null =
-            // global skills only (nothing selected). Cold metadata is enough —
-            // no agent/connection is involved in listing skills (#259).
-            workspaceDir={recents.find((w) => w.id === selectedWs)?.dir ?? null}
-            workspaceName={recents.find((w) => w.id === selectedWs)?.displayName ?? null}
-            onClose={() => navDispatch({ type: 'close-skills' })}
-          />
-        </div>
-      ) : selected.status === 'connected' ? null : ( // connected: rendered (visible) in the keep-mounted map above
-        // h-full so a cold Thread's `.conv` (height: 100%) keeps its internal scroll.
-        <div className="h-full p-6">
-          {selected.status !== 'idle' ? (
-            <TransientOutlet
-              connect={selected}
-              onContinueToThread={(agentId) => void continueToThread(selectedWs ?? '', agentId)}
-              onRetry={() => selectedWs && void connectWorkspace(selectedWs)}
-              onRestartAgent={(agentId) => selectedWs && void restartAgent(selectedWs, agentId)}
-            />
-          ) : (
-            <ColdOutlet
-              recents={recents}
-              nav={nav}
-              onClose={() => navDispatch({ type: 'clear' })}
-              onContinue={(thread) => void continueColdThread(thread)}
-              empty={
-                <EmptyState
-                  state={firstRunState(detect, recents)}
-                  detect={detect}
-                  loading={loading}
-                  opening={opening}
-                  workspaceName={selectedWorkspaceName}
-                  chatTargetName={
-                    recents.find(
-                      (w) => w.id === (nav.selectedWorkspaceId ?? recents[0]?.id),
-                    )?.displayName ?? null
-                  }
-                  onStartChat={startChatFromEmptyState}
-                  onRecheck={() => void runDetect()}
-                  onOpenProject={() => void openProject()}
+            </div>
+          ) : inSkills ? (
+            <div className="p-6">
+              <SkillsView
+                // The selected Workspace's dir feeds the PROJECT skill dirs; null =
+                // global skills only (nothing selected). Cold metadata is enough —
+                // no agent/connection is involved in listing skills (#259).
+                workspaceDir={recents.find((w) => w.id === selectedWs)?.dir ?? null}
+                workspaceName={recents.find((w) => w.id === selectedWs)?.displayName ?? null}
+                onClose={() => navDispatch({ type: 'close-skills' })}
+              />
+            </div>
+          ) : selected.status === 'connected' ? null : ( // connected: rendered (visible) in the keep-mounted map above
+            // h-full so a cold Thread's `.conv` (height: 100%) keeps its internal scroll.
+            <div className="h-full p-6">
+              {selected.status !== 'idle' ? (
+                <TransientOutlet
+                  connect={selected}
+                  onContinueToThread={(agentId) => void continueToThread(selectedWs ?? '', agentId)}
+                  onRetry={() => selectedWs && void connectWorkspace(selectedWs)}
+                  onRestartAgent={(agentId) => selectedWs && void restartAgent(selectedWs, agentId)}
                 />
-              }
-            />
+              ) : (
+                <ColdOutlet
+                  recents={recents}
+                  nav={nav}
+                  onClose={() => navDispatch({ type: 'clear' })}
+                  onContinue={(thread) => void continueColdThread(thread)}
+                  empty={
+                    <EmptyState
+                      state={firstRunState(detect, recents)}
+                      detect={detect}
+                      loading={loading}
+                      opening={opening}
+                      workspaceName={selectedWorkspaceName}
+                      chatTargetName={
+                        recents.find(
+                          (w) => w.id === (nav.selectedWorkspaceId ?? recents[0]?.id),
+                        )?.displayName ?? null
+                      }
+                      onStartChat={startChatFromEmptyState}
+                      onRecheck={() => void runDetect()}
+                      onOpenProject={() => void openProject()}
+                    />
+                  }
+                />
+              )}
+            </div>
           )}
-        </div>
-      )}
+        </Suspense>
     </>
   )
 
@@ -1613,11 +1655,15 @@ export function App(): JSX.Element {
         chromeActions={chromeActions}
       />
 
-      <SearchPalette
-        open={searchOpen}
-        onOpenChange={setSearchOpen}
-        onSelectThread={selectThreadInWorkspace}
-      />
+      {/* The ⌘K palette is its own chunk: the chord is handled here, so pressing it
+          before the chunk has arrived still opens the palette (one tick later). */}
+      <Suspense fallback={null}>
+        <SearchPalette
+          open={searchOpen}
+          onOpenChange={setSearchOpen}
+          onSelectThread={selectThreadInWorkspace}
+        />
+      </Suspense>
     </div>
   )
 }
