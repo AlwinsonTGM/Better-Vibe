@@ -99,6 +99,24 @@ test('capture the app stills', async () => {
       `[readme-capture] vial fill=${await vial.getAttribute('data-vial-fill')} window=${await vial.getAttribute('data-vial-window-source')} text=${JSON.stringify(await vial.innerText())}`,
     )
 
+    // The context stage (1.2.0): the vial and the pet dragged out of the flow into a
+    // floating glass panel — the toggle (its collapsed reading) and the pin (back to
+    // the docked spot) both visible on the pill. Full-window still, like the hero
+    // gallery's other frames; taken while the post-turn reading is live so the water
+    // level reads.
+    const stage = page.locator('[data-context-stage]')
+    const stageBox = await stage.boundingBox()
+    if (!stageBox) throw new Error('context stage was not laid out')
+    await page.mouse.move(stageBox.x + 20, stageBox.y + 20)
+    await page.mouse.down()
+    await page.mouse.move(stageBox.x + 240, stageBox.y - 200, { steps: 10 })
+    await page.mouse.up()
+    await expect(stage).toHaveAttribute('data-stage-mode', 'floating')
+    await page.screenshot({ path: resolve(STILLS, '08-context-stage.png') })
+    // Back to the docked spot — the remaining stills pin the default layout.
+    await stage.getByRole('button', { name: 'Return the context vial above the composer' }).click()
+    await expect(stage).toHaveAttribute('data-stage-mode', 'docked')
+
     // Split view: the second column and the draggable divider between them.
     await page.getByLabel('Split view').click()
     await expect(page.locator('[data-pane-slot]')).toHaveCount(2)

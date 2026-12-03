@@ -52,7 +52,13 @@ against a local stub feed).*
 
 ![The context vial above the composer](docs/screenshots/07-context-vial.png)
 *The context vial above the composer, reading 1,234 of 200,000 tokens after this turn, next to the
-pixel companion.*
+pixel companion — the stage's collapse toggle sits at the end of the row.*
+
+![The context stage floating over the transcript](docs/screenshots/08-context-stage.png)
+*The context stage (1.2.0), dragged out of the flow into a floating glass panel — the vial, its
+reading, the pixel companion and the pin that returns it above the composer, wherever you drop
+it. The placement is remembered per pane, and the toggle collapses the tube to a one-line
+reading when you want it small.*
 
 Re-capture them with `bun run build && bunx playwright test readme-capture` in `apps/desktop`.
 
@@ -69,6 +75,13 @@ Re-capture them with `bun run build && bunx playwright test readme-capture` in `
   enforces that).
 - **Context vial** — a shallow-water tube above the composer whose level is the session's live
   context usage (a GL simulation, with a 2D fallback).
+- **Context stage (1.2.0)** — the vial and the pixel companion as one draggable, toggleable unit.
+  Grab it and it floats in a glass panel anywhere in the window (the placement is remembered per
+  pane); the toggle on it collapses the big tube to a one-line reading and back; the pin returns
+  it above the composer. A collapsed stage mounts no canvas at all.
+- **First-open speed (1.2.0)** — the renderer is code-split: the terminal, the git panels, the
+  search palette, Settings, Skills and the Bots/Routines forms lazy-mount on first use instead of
+  all evaluating at launch, cutting the startup bundle by a quarter (5.5 MB → 4.2 MB).
 - **Model dropdown and effort control** — the session's configured models and reasoning levels,
   switched over ACP (`session/set_config_option`), with one shared ruling for what a context window
   means wherever it is printed.
@@ -169,8 +182,10 @@ docs/vendor         upstream vibe-mistro docs, unmodified
 
 ## Status
 
-**1.1.0 shipped.** The Prism waves (theme, vial, model picker, motion, split view) are done. The
+**1.2.0 shipped.** The Prism waves (theme, vial, model picker, motion, split view) are done. The
 1.1.0 liquid-glass pass rebuilt the new-chat screen — the Mistral mark in glass, a time-of-day
 greeting, and a composer that starts a chat the moment the app opens — then carried the same
-material through the whole ui kit. The app packages for all three platforms and self-updates on
-Windows and Linux. The wave specs live in [`docs/specs/`](docs/specs/).
+material through the whole ui kit. 1.2.0 makes the context vial and the pixel companion a
+draggable, toggleable stage and splits the renderer bundle so the app opens faster. The app
+packages for all three platforms and self-updates on Windows and Linux. The wave specs live in
+[`docs/specs/`](docs/specs/).

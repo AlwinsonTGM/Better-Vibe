@@ -205,6 +205,7 @@ export function ConnectedWorkspace({
             {pane.live ? (
               <Conversation
                 key={pane.conversationKey}
+                stageSlot={slot === 1 ? 1 : 0}
                 thread={{
                   agentId: connection.agentId,
                   threadId: pane.thread.id,

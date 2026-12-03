@@ -46,8 +46,8 @@ import { useJumpToItem } from './use-jump-to-item'
 import { MessageScroller } from './MessageScroller'
 import { Item } from './items/Item'
 import { UsageBar } from './items/UsageBar'
-import { Vial } from '../vial/Vial'
-import { CompanionStrip } from '../companions/CompanionStrip'
+import { ContextStage } from '../hud/ContextStage'
+import type { StageSlot } from '../hud/stage-store'
 import { contextWindowFor } from '../model-picker/catalog-merge'
 import { loadModelCatalog, useModelCatalog } from '../model-picker/catalog-store'
 import { WorkingRow } from './items/WorkingRow'
@@ -127,6 +127,7 @@ export function Conversation({
   autoFocusComposer = false,
   controlIntent,
   skipInitialHydration = false,
+  stageSlot = 0,
 }: {
   thread: LiveThread
   /**
@@ -169,6 +170,12 @@ export function Conversation({
   controlIntent?: ThreadControlIntent
   /** A fresh renderer-only Side Draft must not read or write durable history. */
   skipInitialHydration?: boolean
+  /**
+   * Which pane slot this conversation's context stage belongs to (V5, prism-v2): the
+   * floating placement persists PER SLOT, so split view's two columns — and the side
+   * panel's conversation — each remember their own. Defaults to the primary pane.
+   */
+  stageSlot?: StageSlot
 }): JSX.Element {
   const [state, dispatch] = useReducer(conversationReducer, initialConversationState)
   // The session this Thread is bound to — null until a draft's first prompt binds
@@ -727,30 +734,20 @@ export function Conversation({
           <TurnRecovery activity={state} onRecover={recover} />
         )}
 
-        {/* ─── Context vial (T2, prism-v1) ────────────────────────────────────────
-            The shallow-water tube, mounted directly above the Composer. `usage` is the
-            ACP `usage_update {used,size}` pair — `size` is the EFFECTIVE context window
-            (what Vibe compacts against), which the gauge prefers; `fallbackContextWindow`
-            is the active model's configured `max_context_length`, used only when the
-            session has not reported a size yet (the vial then labels it "model limit").
-            The view owns its own canvas and rAF loop (`vial/Vial.tsx`). */}
+        {/* ─── Context stage (V5, prism-v2) ────────────────────────────────────────
+            The vial (T2) and the pixel companion (V4) as ONE draggable, toggleable
+            unit. Docked (the default) this renders exactly the two rows that always
+            sat here — the shallow-water tube above the composer, the pet beneath it,
+            both in the composer's measure. A drag floats the whole stage anywhere in
+            the window (`hud/ContextStage.tsx`), and the toggle on it collapses the
+            big tube to a one-line reading. `usage`/`fallbackContextWindow` are T4's
+            plumbing below; the stage owns only placement and collapse. */}
         <div className="conv-measure">
-          <Vial
+          <ContextStage
+            slot={stageSlot}
             usage={state.usage}
             streaming={state.isProcessing}
             fallbackContextWindow={fallbackContextWindow}
-          />
-        </div>
-
-        {/* ─── Pixel companion (V4, prism-v2) ─────────────────────────────────────
-            The donor's procedural pet, between the vial above and the Composer below.
-            Those two booleans are the entire coupling: a turn in flight, and a permission
-            request still waiting on the user. `companions/rig.ts` turns them into poses and
-            `companions/CompanionStrip.tsx` owns the canvas and its tick; this container only
-            supplies the state. Owned by companions/** — the vial block above is T2's. */}
-        <div className="conv-measure">
-          <CompanionStrip
-            streaming={state.isProcessing}
             awaitingApproval={awaitingApproval}
           />
         </div>
