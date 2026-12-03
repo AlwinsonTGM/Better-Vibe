@@ -1,4 +1,14 @@
-import { useCallback, useEffect, useRef, useState, type JSX, type PointerEvent, type ReactNode } from 'react'
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type JSX,
+  type PointerEvent,
+  type ReactNode,
+} from 'react'
 import { FileDiff, FileText, Files, Globe, MessageSquare, Plus, SquareTerminal, X } from 'lucide-react'
 import { cn } from '../lib/utils'
 import { useMediaQuery } from '../lib/use-media-query'
@@ -14,10 +24,7 @@ import {
   Sheet,
   SheetPopup,
 } from '../ui'
-import { ChangesPanel } from '../git/ChangesPanel'
 import { FilesSurface } from './FilesSurface'
-import { FilePreview } from './FilePreview'
-import { TerminalSurface } from './TerminalSurface'
 import { BrowserSurface } from './BrowserSurface'
 import { surfaceForChord } from './surface-keys'
 import { basename } from '../lib/paths'
@@ -55,6 +62,26 @@ import {
 } from './panel-width-store'
 import { unpromptedSideThreadIds } from './side-thread-surface-cleanup'
 import { surfaceThreadStatus } from './surface-thread-status'
+
+/**
+ * The three heavy Surfaces are `lazy` chunks (perf: first-open main-thread work). None
+ * of them can be on the FIRST PAINT — the panel is closed by default and a Surface
+ * only mounts while its tab is ACTIVE and the panel open — yet importing them here
+ * pulled their engines into the launch bundle: `@xterm/xterm` (+ fit/web-links) for
+ * the terminal, `@pierre/diffs` for the review and file-preview surfaces. As lazy
+ * entries they cost nothing until the user actually opens one. `FilesSurface` and
+ * `BrowserSurface` stay static: both are thin (a file tree, a `<webview>` host) and
+ * the browser surface must keep its page mounted across tab switches.
+ */
+const ChangesPanel = lazy(() =>
+  import('../git/ChangesPanel').then((m) => ({ default: m.ChangesPanel })),
+)
+const FilePreview = lazy(() =>
+  import('./FilePreview').then((m) => ({ default: m.FilePreview })),
+)
+const TerminalSurface = lazy(() =>
+  import('./TerminalSurface').then((m) => ({ default: m.TerminalSurface })),
+)
 
 /** Windows this narrow present the panel as a slide-over Sheet (t3code's 980px break). */
 const NARROW_QUERY = '(max-width: 980px)'
@@ -342,81 +369,87 @@ function PanelBody({
             terminalAtCap={terminalAtCap}
           />
           <div className="flex min-h-0 flex-1 flex-col">
-            {active?.kind === 'review' && (
-              <ChangesPanel
-                workspaceDir={workspaceDir}
-                isActive={isActive}
-                busy={busy}
-                onCollapse={() => closeWorkspaceSurface(workspaceId, 'review')}
-                activeThreadId={activeThreadId}
-              />
-            )}
-            {active?.kind === 'files' && (
-              // The Files Surface tree (#188). It only mounts here — when `files` is the ACTIVE
-              // tab and the panel is open — and focuses its own search on mount, so ⌘P (which
-              // opens/activates Files via the store) and a Files card/tab click both land in a
-              // search-focused tree (ADR-0013 decision 1), with no per-trigger plumbing.
-              // Selecting a file opens a panel-level `file:` Surface (a preview tab) via the
-              // store — dedupes on the path, so re-selecting an open file just re-activates it.
-              <FilesSurface
-                onCollapse={() => closeWorkspaceSurface(workspaceId, 'files')}
-                agentId={agentId}
-                onOpenFile={(relativePath) => openWorkspaceFileSurface(workspaceId, relativePath)}
-              />
-            )}
-            {active?.kind === 'terminal' && (
-              // The Workspace's shell (ADR-0014). Keyed by the surface id so each
-              // `term-N` tab remounts its OWN view/session; the SESSION lives in main —
-              // this view detaching (tab switch) leaves the shell running.
-              <TerminalSurface
-                key={active.id}
-                workspaceId={workspaceId}
-                terminalId={active.resourceId}
-                agentId={agentId}
-                activeThreadId={activeThreadId}
-              />
-            )}
-            {active?.kind === 'file' && (
-              // A read-only file preview tab (#189): fetches the confined `files:read` and renders
-              // the highlighted content (or a binary/too-large/error notice), keyed by the path so a
-              // tab switch remounts a fresh fetch.
-              <FilePreview
-                key={active.id}
-                agentId={agentId}
-                relativePath={active.relativePath}
-                activeThreadId={activeThreadId}
-              />
-            )}
-            {active?.kind === 'thread' && (
-              // Keep the tab strip full-bleed, then inset the conversation itself.
-              // Side Threads reuse the central Conversation, whose normal 24px gutter
-              // lives in ConnectedWorkspace; without a local gutter here every row and
-              // the Composer sit directly against the panel seam and window edge.
-              <div
-                data-side-thread-surface
-                className="flex min-h-0 min-w-0 flex-1 flex-col px-4 pt-3 pb-4"
-              >
-                {renderSideThread(active.threadId, active.lifecycle)}
-              </div>
-            )}
-            {/* The embedded dev-server preview (#216, ADR-0015). Unlike the other
-                surfaces it stays MOUNTED whenever its tab is open — only HIDDEN when
-                another tab is active — because the live page lives in the renderer's
-                <webview> (no main-side session to reattach, unlike Terminal), so
-                unmounting on a tab switch would drop it back to the URL-entry state.
-                Closing the tab removes it from `surfaces`, unmounting it (discarding
-                the page). Keyed by id for a future multi-tab browser. */}
-            {browserSurface && (
-              <div className={cn('flex min-h-0 flex-1 flex-col', active?.kind !== 'browser' && 'hidden')}>
-                <BrowserSurface
-                  key={browserSurface.id}
+            {/* One boundary for the Surface bodies: a `lazy` Surface fetches its
+                chunk on first activation, so the tab strip and the panel frame stay put
+                while it lands. The static surfaces (Files, the kept-mounted browser)
+                never suspend, so they are unaffected. */}
+            <Suspense fallback={null}>
+              {active?.kind === 'review' && (
+                <ChangesPanel
                   workspaceDir={workspaceDir}
-                  persistedUrl={browserSurface.url}
-                  onUrlChange={persistBrowserUrl}
+                  isActive={isActive}
+                  busy={busy}
+                  onCollapse={() => closeWorkspaceSurface(workspaceId, 'review')}
                   activeThreadId={activeThreadId}
                 />
-              </div>
-            )}
+              )}
+              {active?.kind === 'files' && (
+                // The Files Surface tree (#188). It only mounts here — when `files` is the ACTIVE
+                // tab and the panel is open — and focuses its own search on mount, so ⌘P (which
+                // opens/activates Files via the store) and a Files card/tab click both land in a
+                // search-focused tree (ADR-0013 decision 1), with no per-trigger plumbing.
+                // Selecting a file opens a panel-level `file:` Surface (a preview tab) via the
+                // store — dedupes on the path, so re-selecting an open file just re-activates it.
+                <FilesSurface
+                  onCollapse={() => closeWorkspaceSurface(workspaceId, 'files')}
+                  agentId={agentId}
+                  onOpenFile={(relativePath) => openWorkspaceFileSurface(workspaceId, relativePath)}
+                />
+              )}
+              {active?.kind === 'terminal' && (
+                // The Workspace's shell (ADR-0014). Keyed by the surface id so each
+                // `term-N` tab remounts its OWN view/session; the SESSION lives in main —
+                // this view detaching (tab switch) leaves the shell running.
+                <TerminalSurface
+                  key={active.id}
+                  workspaceId={workspaceId}
+                  terminalId={active.resourceId}
+                  agentId={agentId}
+                  activeThreadId={activeThreadId}
+                />
+              )}
+              {active?.kind === 'file' && (
+                // A read-only file preview tab (#189): fetches the confined `files:read` and renders
+                // the highlighted content (or a binary/too-large/error notice), keyed by the path so a
+                // tab switch remounts a fresh fetch.
+                <FilePreview
+                  key={active.id}
+                  agentId={agentId}
+                  relativePath={active.relativePath}
+                  activeThreadId={activeThreadId}
+                />
+              )}
+              {active?.kind === 'thread' && (
+                // Keep the tab strip full-bleed, then inset the conversation itself.
+                // Side Threads reuse the central Conversation, whose normal 24px gutter
+                // lives in ConnectedWorkspace; without a local gutter here every row and
+                // the Composer sit directly against the panel seam and window edge.
+                <div
+                  data-side-thread-surface
+                  className="flex min-h-0 min-w-0 flex-1 flex-col px-4 pt-3 pb-4"
+                >
+                  {renderSideThread(active.threadId, active.lifecycle)}
+                </div>
+              )}
+              {/* The embedded dev-server preview (#216, ADR-0015). Unlike the other
+                  surfaces it stays MOUNTED whenever its tab is open — only HIDDEN when
+                  another tab is active — because the live page lives in the renderer's
+                  <webview> (no main-side session to reattach, unlike Terminal), so
+                  unmounting on a tab switch would drop it back to the URL-entry state.
+                  Closing the tab removes it from `surfaces`, unmounting it (discarding
+                  the page). Keyed by id for a future multi-tab browser. */}
+              {browserSurface && (
+                <div className={cn('flex min-h-0 flex-1 flex-col', active?.kind !== 'browser' && 'hidden')}>
+                  <BrowserSurface
+                    key={browserSurface.id}
+                    workspaceDir={workspaceDir}
+                    persistedUrl={browserSurface.url}
+                    onUrlChange={persistBrowserUrl}
+                    activeThreadId={activeThreadId}
+                  />
+                </div>
+              )}
+            </Suspense>
           </div>
         </>
       )}
