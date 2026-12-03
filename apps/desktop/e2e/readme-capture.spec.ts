@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
-import { mkdir, rm } from 'node:fs/promises'
+import { mkdir, readFile, rm } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { expect, test } from '@playwright/test'
@@ -43,6 +43,12 @@ test('capture the app stills', async () => {
   const { app, page } = await launch(userData, FAKE_ENV)
   try {
     await page.emulateMedia({ reducedMotion: 'reduce' })
+
+    // The new-chat hero (the liquid-glass wave's flagship frame): the cold open of a
+    // seeded app — the glass Mistral mark over the palette's aurora, the time-of-day
+    // greeting, and the composer that starts the chat right away (⏎ sends).
+    await expect(page.getByRole('textbox', { name: 'Start a new chat' })).toBeVisible()
+    await page.screenshot({ path: resolve(STILLS, '00-new-chat-hero.png') })
 
     // The flagship conversation: one scripted turn, settled (the reply is on screen
     // and the turn's own Stop control is gone).
@@ -175,10 +181,20 @@ function updaterCacheBase(): string {
  * see an update — the payload is never executed.
  */
 async function serveStubFeed(): Promise<{ url: string; close: () => Promise<void> }> {
+  // The feed's version must always be NEWER than the app under test, or
+  // electron-updater reads it as a downgrade and never stages the download. It
+  // is derived from the app's own package version (one patch bump) so a future
+  // version bump can't silently rot the mock feed — a 1.0.1 literal did exactly
+  // that when the app moved to 1.1.0.
+  const appPackage = JSON.parse(
+    await readFile(resolve(import.meta.dirname, '../package.json'), 'utf8'),
+  ) as { version: string }
+  const [major = 1, minor = 0, patch = 0] = appPackage.version.split('.').map(Number)
+  const feedVersion = `${major}.${minor}.${patch + 1}`
   const payload = Buffer.from('better-vibe mock-feed payload\n'.repeat(64))
   const sha512 = createHash('sha512').update(payload).digest('base64')
   const latestYml = [
-    'version: 1.0.1',
+    `version: ${feedVersion}`,
     'files:',
     '  - url: Better-Vibe-x64.exe',
     `    sha512: ${sha512}`,

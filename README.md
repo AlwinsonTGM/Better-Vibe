@@ -24,9 +24,14 @@ Every still is the built app, captured by
 [`apps/desktop/e2e/readme-capture.spec.ts`](apps/desktop/e2e/readme-capture.spec.ts) against the
 scripted test agent — not a mock-up. Captions describe what the frame contains.
 
+![The new-chat hero in liquid glass](docs/screenshots/00-new-chat-hero.png)
+*The new-chat hero (1.1.0): the Mistral mark in liquid glass over the palette's own aurora, a
+time-of-day greeting, and a composer that starts the chat right away — type and press ⏎, no thread
+needed.*
+
 ![Obsidian Dark — a full turn](docs/screenshots/01-hero-obsidian-dark.png)
 *Obsidian Dark, the flagship quadrant: one turn, the streamed reply, and the composer's mode, model
-and effort chips.*
+and effort chips — the composer card is the same glass as the hero's.*
 
 ![Daylight Crystal — the same conversation in light](docs/screenshots/02-light-daylight-crystal.png)
 *The same conversation in Daylight Crystal (Obsidian light) — one of the six quadrants.*
@@ -53,6 +58,11 @@ Re-capture them with `bun run build && bunx playwright test readme-capture` in `
 
 ## What shipped
 
+- **Liquid glass everywhere** — the 1.1.0 pass turns the interface into Apple-style Liquid Glass
+  ([glisse](https://github.com/0kzh/glisse), MIT): a new-chat hero with the Mistral mark in glass
+  over a palette-aware aurora, a composer there that starts chatting immediately, and glass buttons,
+  fields, popups, dialogs, cards and the chrome bar — all themed through the same Prism tokens, with
+  the sidebar keeping its palette identity.
 - **Six-palette Prism theme** — Obsidian Dark / Daylight Crystal, Titanium Indigo / Titanium Nebula,
   Warm Charcoal / Warm Alabaster, plus a light/dark/system preference. Components read semantic
   tokens; the only place a colour is written down is the palette layer itself (and `bun run lint`
@@ -127,7 +137,8 @@ whole chain — packaged build, stub feed, download, chip — was verified on Wi
   vendored from [vibe-mistro](https://github.com/abdullahatrash/vibe-mistro) (MIT); the visual design
   and motion engine are adapted from [Obsidian Prism](https://github.com/RMvdesi/obsidian-prism)
   (GPL-3.0-only), with the donor's attribution terms preserved under
-  [`docs/licenses/obsidian-prism/`](docs/licenses/obsidian-prism/).
+  [`docs/licenses/obsidian-prism/`](docs/licenses/obsidian-prism/); the liquid-glass material is
+  [glisse](https://github.com/0kzh/glisse) (MIT, © Kelvin Zhang).
 - Mistral, Vibe and the Mistral name are trademarks of Mistral AI. This project is not affiliated
   with, endorsed by or sponsored by Mistral AI.
 
@@ -158,6 +169,8 @@ docs/vendor         upstream vibe-mistro docs, unmodified
 
 ## Status
 
-**1.0.0 shipped.** The Prism waves (theme, vial, model picker, motion, split view) are done, the
-app packages for all three platforms, self-updates on Windows and Linux, and this is the first
-release. The wave specs live in [`docs/specs/`](docs/specs/).
+**1.1.0 shipped.** The Prism waves (theme, vial, model picker, motion, split view) are done. The
+1.1.0 liquid-glass pass rebuilt the new-chat screen — the Mistral mark in glass, a time-of-day
+greeting, and a composer that starts a chat the moment the app opens — then carried the same
+material through the whole ui kit. The app packages for all three platforms and self-updates on
+Windows and Linux. The wave specs live in [`docs/specs/`](docs/specs/).
