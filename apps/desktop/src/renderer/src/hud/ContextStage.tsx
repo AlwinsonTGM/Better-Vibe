@@ -1,6 +1,6 @@
 import { createPortal } from 'react-dom'
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type JSX, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react'
-import { Maximize2, Minimize2, Pin } from 'lucide-react'
+import { ChevronsDown, ChevronsUp, Pin } from 'lucide-react'
 import { cn } from '../lib/utils'
 import { IconButton } from '../ui/icon-button'
 import { Vial } from '../vial/Vial'
@@ -288,7 +288,10 @@ export function ContextStage({
         (floating || dragging) && 'bv-glass bv-glass--raised rounded-2xl p-2.5',
       )}
     >
-      <div className="flex items-center gap-1.5">
+      {/* `w-fit`: the reading and its controls are one cluster — a stretched row
+          left the toggle adrift in ~600px of nothing once the stage landed in the
+          composer's 830px measure. */}
+      <div className="flex w-fit items-center gap-1.5">
         {stage.collapsed ? (
           <VialCompact usage={usage} streaming={streaming} fallbackContextWindow={fallbackContextWindow} />
         ) : (
@@ -305,7 +308,7 @@ export function ContextStage({
           data-stage-toggle
           className="shrink-0"
         >
-          {stage.collapsed ? <Maximize2 className="size-3.5" aria-hidden /> : <Minimize2 className="size-3.5" aria-hidden />}
+          {stage.collapsed ? <ChevronsUp className="size-3.5" aria-hidden /> : <ChevronsDown className="size-3.5" aria-hidden />}
         </IconButton>
         {floating && (
           <IconButton

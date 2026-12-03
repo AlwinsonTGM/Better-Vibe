@@ -38,8 +38,8 @@ export function VialCompact({
   return (
     <div
       className={cn(
-        'flex min-w-0 items-center gap-2 rounded-full bg-foreground/[0.04] px-2.5 py-1.5',
-        'text-[11px] text-muted-foreground ring-1 ring-inset ring-foreground/10',
+        'flex min-w-0 items-center gap-2 rounded-full bg-foreground/[0.07] px-2.5 py-1.5',
+        'text-[11px] text-muted-foreground ring-1 ring-inset ring-foreground/15',
       )}
       data-vial
       data-vial-mode="compact"
