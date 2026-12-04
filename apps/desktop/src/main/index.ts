@@ -104,6 +104,10 @@ import { resolveContinueTarget } from './thread-binding'
 import { deleteThread } from './persistence/delete-thread'
 import { removeWorkspace } from './persistence/remove-workspace'
 import { ThreadStatusTracker, type ThreadStatusChange } from './thread-status'
+// Remote control (session-stage phase 3): the opt-in HTTP + WebSocket listener that
+// serves one phone page over the LAN. Registered in ONE block at ready; its two
+// event feeds are the two single lines marked below.
+import { registerRemoteControlIpc, type RemoteControlRelay } from './remote-control/register-ipc'
 import { gitFetch, readGitStatus } from './git/status'
 import { GitStatusManager } from './git/status-stream'
 import { chokidarWatchFactory, realClock } from './git/runtime'
@@ -251,6 +255,15 @@ const routineThreads = createRoutineThreads()
 let bridgeGlobal: TranscriptBridge | null = null
 
 /**
+ * The Remote control listener (session-stage phase 3), module-level like the pool
+ * so the two event feeds can reach it without threading a dependency through every
+ * call site: a per-Thread status change and every teed transcript entry. Null until
+ * `registerIpc`'s block at ready, and null means "nothing to mirror" — the phone
+ * surface is entirely optional.
+ */
+let remoteControl: (RemoteControlRelay & { dispose(): void }) | null = null
+
+/**
  * Push one or more per-Thread status changes to every renderer (#53). A null /
  * empty change (the flag didn't actually flip) is a no-op, so main never floods the
  * channel; the renderer also folds an unchanged status to the same map reference.
@@ -263,6 +276,8 @@ function emitThreadStatus(changes: ThreadStatusChange | ThreadStatusChange[] | n
     if (win.webContents.isDestroyed()) continue
     for (const change of list) win.webContents.send(IPC.threadStatus, change satisfies ThreadStatusEvent)
   }
+  // Remote control mirror (session-stage phase 3): the phone shows the same dots.
+  for (const change of list) remoteControl?.pushThreadStatus(change)
 }
 
 /**
@@ -1640,6 +1655,11 @@ app.whenReady().then(async () => {
   const bridge = new TranscriptBridge({
     sink: transcript,
     resolveBySession: (sessionId) => store.findThreadIdBySessionId(sessionId),
+    // Remote control mirror (session-stage phase 3): `tee` is the ONE chokepoint
+    // every conversation input crosses, so the phone's live transcript is the
+    // durable log — prompts from the desk included — rather than a second,
+    // narrower feed off `acp:event`.
+    observe: (threadId, entry) => remoteControl?.pushEntry(threadId, entry),
   })
   bridgeGlobal = bridge
   // The Mistro Bot records (#445, ADR-0027) ride the same `state.sqlite` as the
@@ -1696,6 +1716,22 @@ app.whenReady().then(async () => {
 
   registerIpc(deps)
   startAppUpdater()
+
+  // ─── Remote control (session-stage phase 3) ────────────────────────────────
+  // The one block that wires the phone listener: it reads the persisted token +
+  // enabled flag, registers `remote-control:status` / `:set-enabled`, and re-arms
+  // the socket if the user left it on. Nothing binds until then.
+  remoteControl = registerRemoteControlIpc({
+    userDataDir: app.getPath('userData'),
+    version: app.getVersion(),
+    store: deps.store,
+    transcript: deps.transcript,
+    threadStatus,
+    pool,
+    activity,
+    turn: deps,
+    emitStatus: emitThreadStatus,
+  })
 
   // Load before the first BrowserWindow so its pre-renderer paint matches the
   // persisted preference. The store tolerates missing or malformed data.
@@ -1803,4 +1839,8 @@ app.on('will-quit', () => {
   // And every shell session (idempotent after window-all-closed; this also covers
   // the darwin quit-from-dock path where no window-all-closed fired).
   terminalManager?.disposeAll()
+  // Drop the Remote control listener (session-stage phase 3) so no socket outlives
+  // the process — a port left in TIME_WAIT is fine, a bound listener is not.
+  remoteControl?.dispose()
+  remoteControl = null
 })

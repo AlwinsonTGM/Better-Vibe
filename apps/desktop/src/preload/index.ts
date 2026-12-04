@@ -110,6 +110,7 @@ import {
   type ChromeBranchArgs,
   type ChromeBranchResult,
   type ChromeWindowState,
+  type RemoteControlStatus,
 } from '../shared/ipc'
 
 /**
@@ -141,6 +142,13 @@ const api = {
   setThemePalette: (args: SetThemePaletteArgs): Promise<ThemeState> =>
     ipcRenderer.invoke(IPC.themePalette, args),
   themeReady: (): void => ipcRenderer.send(IPC.themeReady),
+  // Remote control (session-stage phase 3): the Settings card reads the listener's
+  // state and flips it. Both resolve with the CONFIRMED state — a failed bind comes
+  // back as `error` with `enabled: false`, which is exactly what the card shows.
+  remoteControlStatus: (): Promise<RemoteControlStatus> =>
+    ipcRenderer.invoke(IPC.remoteControlStatus),
+  remoteControlSetEnabled: (enabled: boolean): Promise<RemoteControlStatus> =>
+    ipcRenderer.invoke(IPC.remoteControlSetEnabled, enabled),
   // Window chrome (v2, V1): with the OS frame gone these three commands are how the
   // custom bar moves/closes the window, and `windowState` is the maximize state its
   // control glyph renders from. Send-only (the bar must not wait on a paint) plus one
