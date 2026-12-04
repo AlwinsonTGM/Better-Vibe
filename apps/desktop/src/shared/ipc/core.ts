@@ -34,6 +34,18 @@ export const coreChannels = {
   acpEvent: 'acp:event',
   /** Main -> renderer: a native application-menu item the renderer must act on — see {@link MenuActionEvent}. */
   menuAction: 'menu:action',
+  /**
+   * Read the Remote control listener's state (Settings card): whether it is on,
+   * the URL a phone opens, and the per-install token — see
+   * {@link RemoteControlStatus}. Off by default.
+   */
+  remoteControlStatus: 'remote-control:status',
+  /**
+   * Turn the Remote control listener on/off. This is the ONLY activation: nothing
+   * else binds the port, so the app never exposes an endpoint behind the user's
+   * back (session-stage phase 3).
+   */
+  remoteControlSetEnabled: 'remote-control:set-enabled',
 } as const
 
 export interface VibeDetectResult {
@@ -218,4 +230,47 @@ export interface AcpEvent {
  */
 export interface AgentEvictedEvent {
   agentIds: string[]
+}
+
+/**
+ * Which network a Remote control address sits on (session-stage phase 3). The
+ * page is reachable two ways and the Settings card must say which is which:
+ * a plain LAN IPv4 (trusted Wi-Fi only) and a 100.64.0.0/10 Tailscale address
+ * (the recommended path — the tailnet is already authenticated and encrypted).
+ */
+export type RemoteControlAddressKind = 'lan' | 'tailscale'
+
+/** One origin the phone page answers on while the listener runs. */
+export interface RemoteControlAddress {
+  /** The full page URL, token included — exactly what to type on the phone. */
+  url: string
+  /** The bare IPv4 the address belongs to (the sort/dedupe key). */
+  host: string
+  kind: RemoteControlAddressKind
+}
+
+/**
+ * The Remote control listener, as Settings sees it (session-stage phase 3).
+ *
+ * Enabling this is a deliberate, visible act: main binds `0.0.0.0` ONLY while
+ * `enabled`, defaults to off on a fresh install, and the URL + token are only
+ * ever shown here (never logged, never pushed anywhere else).
+ */
+export interface RemoteControlStatus {
+  /** Whether the listener is actually bound right now. */
+  enabled: boolean
+  /** The first reachable origin, or null while disabled — what the card headlines. */
+  url: string | null
+  /**
+   * The per-install token, sent by the page as `?token=` (the page) or an
+   * `Authorization: Bearer` header (the JSON routes). 32 random bytes, minted
+   * once and persisted with the rest of main's small state.
+   */
+  token: string
+  /** Every LAN/Tailscale IPv4 the listener answers on, in display order. */
+  addresses: RemoteControlAddress[]
+  /** The listening port. Fixed per install (see `remote-control/server.ts` for why). */
+  port: number
+  /** Why enabling failed (port already in use, …), or null when all is well. */
+  error: string | null
 }
