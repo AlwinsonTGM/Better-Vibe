@@ -5,6 +5,7 @@
  * carry. Keep this file free of Node/DOM imports so both sides can consume it.
  */
 import type { AuthMethod } from './auth'
+import type { SessionHostSelection } from './hosts'
 
 /** The core channel entries, merged into the single `IPC` const in `./index`. */
 export const coreChannels = {
@@ -129,8 +130,20 @@ export interface ThreadInfo {
 }
 
 export interface StartThreadArgs {
-  /** Absolute path to the Workspace the agent should operate in. */
+  /**
+   * The Workspace the agent should operate in: an absolute LOCAL path, or — with an
+   * `ssh` `sessionHost` — the REMOTE directory (the path the remote agent sees, which
+   * need not exist on this machine at all). See {@link SessionHostSelection}.
+   */
   workspaceDir: string
+  /**
+   * Where the agent runs (docs/specs/session-stage.md, phase 2). Absent or `local`
+   * means "on this machine", exactly as before this field existed. For `ssh`, main
+   * composes the Workspace's synthetic `ssh://<hostId>/<remoteDir>` key from
+   * `sessionHost.hostId` + `workspaceDir` (see shared/ssh-workspace.ts) and persists
+   * THAT, so a remote Workspace never collides with a local directory of the same name.
+   */
+  sessionHost?: SessionHostSelection
   /**
    * Continue an existing persisted Thread from the cold launch list (TB4 #33).
    * When set, `startThread` spawns + starts the agent and records the Workspace as

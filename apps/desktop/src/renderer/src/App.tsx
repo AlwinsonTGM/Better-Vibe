@@ -72,6 +72,8 @@ import { IconButton } from './ui/icon-button'
 import { OpenInEditorButton } from './editors/OpenInEditorButton'
 import { Shell, type WorkspaceFlags } from './shell/Shell'
 import { firstRunState } from './shell/first-run'
+import { loadHosts, useSessionHosts } from './shell/new-session/session-hosts-store'
+import { parseSshWorkspaceDir, sshWorkspaceDir } from '../../shared/ssh-workspace'
 import {
   promoteWorkspaceFirstPrompt,
   stashThreadFirstPrompt,
@@ -252,6 +254,13 @@ export function App(): JSX.Element {
   // Persisted Workspaces + Threads (ADR-0005), listed cold on launch from
   // metadata alone — no agent spawned, no transcript loaded.
   const [recents, setRecents] = useState<ListMetadataResult>([])
+  /**
+   * The session stage's host selection (docs/specs/session-stage.md, phase 2). Subscribed
+   * HERE, next to the other store reads, because the FIRST prompt decides where the session
+   * runs — the stage's chip writes the selection and this component is what acts on it, so
+   * the two can never disagree about where a chat was headed.
+   */
+  const sessionHosts = useSessionHosts()
   // The Mistro Bot records (#446, ADR-0027). Their ORDER and timestamps come from
   // the Threads in `recents`, not from these records — a record moves on an edit,
   // a conversation moves on a turn, and the sidebar answers "who did I speak to
@@ -720,7 +729,13 @@ export function App(): JSX.Element {
   function startNewChat(): void {
     const target = nav.selectedWorkspaceId ?? recents[0]?.id ?? null
     if (!target) {
-      void openProject()
+      // No local project yet: with an SSH host configured the stage is still worth opening
+      // (its host chip can start a remote session), otherwise Open-project is the only move.
+      if (sessionHosts.hosts.length === 0) {
+        void openProject()
+        return
+      }
+      navDispatch({ type: 'open-new-session' })
       return
     }
     if (nav.selectedWorkspaceId !== target) selectWorkspaceInNavigation(target)
@@ -756,6 +771,13 @@ export function App(): JSX.Element {
    * onto the agent's auto-opened Thread.
    */
   function startChatFromEmptyState(text: string): void {
+    // Where the session runs is part of the request (phase 2): an SSH host says "on that
+    // machine, in the remote dir I typed", and NOTHING local is touched — a remote dir is
+    // not a Workspace id, so the local branch below would silently start the wrong agent.
+    if (sessionHosts.selection.kind === 'ssh') {
+      void startRemoteChat(sessionHosts.selection.hostId, sessionHosts.remoteDir, text)
+      return
+    }
     const target = nav.selectedWorkspaceId ?? recents[0]?.id ?? null
     if (!target) return
     if (connections[target]?.status === 'connected') {
@@ -764,6 +786,42 @@ export function App(): JSX.Element {
       stashWorkspaceFirstPrompt(target, text)
       selectWorkspace(target)
     }
+  }
+
+  /**
+   * Start a session on an SSH host (docs/specs/session-stage.md, phase 2): the remote twin of
+   * `openProject`, because both open a Workspace that is not in `recents` yet.
+   *
+   * The shape is deliberately the same three steps openProject takes — ask main (which
+   * persists the Workspace BEFORE handshaking, so even a failed connect leaves a recents row
+   * to name the error against), re-read the list to learn the minted id, then key the
+   * connection by it. The renderer composes the same `ssh://<hostId>/<remoteDir>` key main
+   * persisted (shared/ssh-workspace) rather than guessing at a server-assigned name.
+   *
+   * The first prompt rides the WORKSPACE until the connect lands — the idle-local path's
+   * stash — so `applyConnectResult` promotes it onto the Thread it lands on and the mounted
+   * Conversation sends it. Nothing here waits for the remote agent: the phone's cold start
+   * is exactly what the stage's "Starting agent…" row is for.
+   */
+  async function startRemoteChat(hostId: string, remoteDir: string, text: string): Promise<void> {
+    const result = await window.api.startThread({
+      workspaceDir: remoteDir,
+      sessionHost: { kind: 'ssh', hostId },
+    })
+    const list = await window.api.listMetadata()
+    setRecents(list)
+    const key = sshWorkspaceDir(hostId, remoteDir.trim())
+    const workspace = key ? list.find((w) => w.dir === key) : undefined
+    if (!workspace) {
+      // Degraded (a failed persist / list): dispose the just-spawned agent rather than leak a
+      // warm remote child the renderer can never reach.
+      const agentId = agentIdOfResult(result)
+      if (agentId) void window.api.stopAgent(agentId)
+      return
+    }
+    stashWorkspaceFirstPrompt(workspace.id, text)
+    selectWorkspaceInNavigation(workspace.id)
+    applyConnectResult(workspace.id, result, true)
   }
 
   // The Mistro Bot lifecycle (#447): create / save / delete / Start over, behind
@@ -785,6 +843,9 @@ export function App(): JSX.Element {
   useEffect(() => {
     void runDetect()
     void refreshRecents()
+    // The host list is read once per app session (the store memoizes it), so the chip has
+    // its options before the user opens it.
+    void loadHosts()
   }, [])
 
   // Pool eviction (TB5 #50): when main evicts a warm agent (idle timeout or the
@@ -909,7 +970,14 @@ export function App(): JSX.Element {
     connectingRef.current.add(workspaceId)
     connDispatch({ type: 'set', workspaceId, state: { status: 'connecting', workspaceDir: workspace.dir } })
     try {
-      const result = await window.api.startThread({ workspaceDir: workspace.dir })
+      // A Workspace persisted with a synthetic `ssh://<hostId>/<remoteDir>` dir IS a remote
+      // Workspace: its `dir` is the key main composes, and the host half names where to run.
+      // Local dirs parse to null and the request keeps its original one-field shape.
+      const ssh = parseSshWorkspaceDir(workspace.dir)
+      const result = await window.api.startThread({
+        workspaceDir: workspace.dir,
+        ...(ssh ? { sessionHost: { kind: 'ssh' as const, hostId: ssh.hostId } } : {}),
+      })
       applyConnectResult(workspaceId, result, false)
       void refreshRecents()
     } finally {
@@ -1421,7 +1489,7 @@ export function App(): JSX.Element {
   })()
   const sessionStage = (
     <EmptyState
-      state={firstRunState(detect, recents)}
+      state={firstRunState(detect, recents, { hasSshHosts: sessionHosts.hosts.length > 0 })}
       detect={detect}
       loading={loading}
       opening={opening}

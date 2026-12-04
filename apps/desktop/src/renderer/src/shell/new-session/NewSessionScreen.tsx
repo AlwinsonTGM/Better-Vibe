@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type JSX, type KeyboardEvent } from 'react'
-import { ArrowUp, Folder, Loader2, Monitor, Plus, X } from 'lucide-react'
+import { ArrowUp, Folder, Loader2, Monitor, Plus, Terminal, Trash2, X } from 'lucide-react'
 import { Glass, Button as GlassButton } from 'glisse'
-import type { ListMetadataResult, ThreadModels } from '../../../../shared/ipc'
+import type { HostProbeResult, ListMetadataResult, ThreadModels } from '../../../../shared/ipc'
+import { parseSshWorkspaceDir } from '../../../../shared/ssh-workspace'
 import type { ConnectState } from '../../connection/routing'
 import { cn } from '../../lib/utils'
 import { Menu, MenuContent, MenuItem, MenuRadioGroup, MenuRadioItem, MenuTrigger } from '../../ui/menu'
@@ -9,6 +10,15 @@ import { Button } from '../../ui/button'
 import { ModelDropdown } from '../../model-picker/ModelDropdown'
 import { Logo } from '../logo'
 import { sessionGreetingWord } from '../greeting'
+import {
+  addHost,
+  parseEnvLines,
+  probeHost,
+  removeHost,
+  selectHost,
+  setRemoteDir,
+  useSessionHosts,
+} from './session-hosts-store'
 
 /**
  * The session stage (docs/specs/session-stage.md): the screen "New chat" routes to
@@ -76,13 +86,24 @@ export function NewSessionScreen({
 }): JSX.Element {
   const selected = workspaces.find((w) => w.id === selectedWorkspaceId) ?? null
   const connectNote = connectNoteFor(connect)
+  const { selection, remoteDir } = useSessionHosts()
+  const isRemote = selection.kind === 'ssh'
+  const [addingHost, setAddingHost] = useState(false)
+  // A remote session needs only a path; a local one needs a Workspace. This is the one
+  // place the screen asks "can we start?", and the composer's send rides on it.
+  const hasTarget = isRemote ? remoteDir.trim().length > 0 : selected !== null
   return (
     <HeroRoot>
       <HeroMark />
       <h1 className="flex flex-wrap items-center gap-x-2 gap-y-2 text-[34px] leading-[1.25] font-semibold tracking-[-0.6px] text-foreground">
         {sessionGreetingWord(new Date().getHours())}, let&rsquo;s start a{' '}
-        <HostChip />
-        {selected ? (
+        <HostChip onAddHost={() => setAddingHost(true)} />
+        {isRemote ? (
+          <>
+            {' '}
+            in <RemoteDirChip />
+          </>
+        ) : selected ? (
           <>
             {' '}
             in{' '}
@@ -98,7 +119,8 @@ export function NewSessionScreen({
           </>
         ) : null}
       </h1>
-      {!selected && (
+      {addingHost && <AddHostForm onClose={() => setAddingHost(false)} />}
+      {!hasTarget && !isRemote && (
         <p className="-mt-3 text-[14px] text-muted-foreground">
           Select or create a project to start a session.
         </p>
@@ -126,7 +148,7 @@ export function NewSessionScreen({
         </div>
       )}
       <HeroComposer
-        hasProject={selected !== null}
+        hasProject={hasTarget}
         models={models}
         modelPick={modelPick}
         onPickModel={onPickModel}
@@ -159,13 +181,23 @@ function connectNoteFor(connect: ConnectState):
 }
 
 /**
- * The session-host chip: WHERE the agent runs. This phase ships exactly one host —
- * Local, the agent spawned on this machine — presented as the reference's
- * `"local session"` placement chip and backed by the same Menu primitive the rest
- * of the app uses (aria "Select session host", per the reference's
- * `host_selector.aria_label`). SSH hosts join this menu in phase 2.
+ * The session-host chip: WHERE the agent runs. Phase 1 shipped one option (Local, the
+ * agent spawned on this machine); phase 2 adds the configured SSH hosts and the form that
+ * creates them (docs/specs/session-stage.md).
+ *
+ * Same Menu primitive, same radio semantics (aria "Select session host", per the
+ * reference's `host_selector.aria_label`), same chip look — the reference's placement chip
+ * carrying the host's own label, so a remote session never masquerades as a local one. The
+ * icon flips to a terminal for a remote host: at a glance, an agent on a phone is not an
+ * agent on your desk.
+ *
+ * The add-form is INLINE (below the headline, not inside the menu): typing a launch command
+ * inside a menu popup fights base-ui's roving focus and closes on the first stray click.
  */
-function HostChip(): JSX.Element {
+function HostChip({ onAddHost }: { onAddHost: () => void }): JSX.Element {
+  const { hosts, selection } = useSessionHosts()
+  const selectedHost =
+    selection.kind === 'ssh' ? (hosts.find((host) => host.id === selection.hostId) ?? null) : null
   return (
     <Menu>
       <MenuTrigger
@@ -178,17 +210,227 @@ function HostChip(): JSX.Element {
           />
         }
       >
-        <Monitor className="size-4 shrink-0" aria-hidden />
-        <span>{LOCAL_HOST_LABEL}</span>
+        {selectedHost ? (
+          <Terminal className="size-4 shrink-0" aria-hidden />
+        ) : (
+          <Monitor className="size-4 shrink-0" aria-hidden />
+        )}
+        <span className="max-w-[220px] truncate">{selectedHost?.label ?? LOCAL_HOST_LABEL}</span>
       </MenuTrigger>
       <MenuContent align="start">
-        <MenuRadioGroup value="local" onValueChange={() => undefined}>
+        <MenuRadioGroup
+          value={selectedHost ? `ssh:${selectedHost.id}` : 'local'}
+          onValueChange={(value) => {
+            const next = String(value)
+            selectHost(
+              next === 'local' ? { kind: 'local' } : { kind: 'ssh', hostId: next.slice('ssh:'.length) },
+            )
+          }}
+        >
           <MenuRadioItem value="local">Local</MenuRadioItem>
+          {hosts.map((host) => (
+            <MenuRadioItem key={host.id} value={`ssh:${host.id}`}>
+              <span className="block max-w-[220px] truncate">{host.label}</span>
+            </MenuRadioItem>
+          ))}
         </MenuRadioGroup>
+        <MenuItem onClick={onAddHost}>
+          <span className="flex items-center gap-1.5">
+            <Plus className="size-3.5" aria-hidden />
+            Add SSH host…
+          </span>
+        </MenuItem>
+        {selectedHost && (
+          <MenuItem onClick={() => void removeHost(selectedHost.id)}>
+            <span className="flex items-center gap-1.5">
+              <Trash2 className="size-3.5" aria-hidden />
+              Remove {selectedHost.label}
+            </span>
+          </MenuItem>
+        )}
       </MenuContent>
     </Menu>
   )
 }
+
+/**
+ * The remote-directory chip: the PROJECT chip's counterpart when the host is remote.
+ *
+ * A remote project is not in the recents list yet (it becomes one the moment its first
+ * session starts), so there is nothing to pick from — the path is typed. Free text, `~` by
+ * default: it is a path on ANOTHER machine, and the only thing that can validate it is that
+ * machine's shell (the launch line `cd`s into it, so a wrong path fails loudly on connect
+ * instead of quietly landing somewhere else). The workspace picker is hidden while this is
+ * showing.
+ */
+function RemoteDirChip(): JSX.Element {
+  const { remoteDir } = useSessionHosts()
+  return (
+    <span className={cn(chipInHeadlineClass, 'cursor-text')}>
+      <Terminal className="size-4 shrink-0" aria-hidden />
+      <input
+        value={remoteDir}
+        onChange={(event) => setRemoteDir(event.target.value)}
+        aria-label="Remote directory"
+        title="Remote directory on this host"
+        placeholder="~"
+        spellCheck={false}
+        className="w-[18ch] min-w-[6ch] bg-transparent font-mono text-[14px] outline-none placeholder:text-muted-foreground"
+      />
+    </span>
+  )
+}
+
+/**
+ * The add-SSH-host form (phase 2): label, ssh alias, optional launch command, optional
+ * `KEY=VALUE` env lines, and an explicit "Test connection".
+ *
+ * Every field earns its place by a real device:
+ *  - `sshAlias` — an `~/.ssh/config` alias, so user/port/key stay in the file that owns them.
+ *  - `launchCommand` — the proot case (`proot-distro login ubuntu -- bash -c '…'`), where the
+ *    `vibe-acp` a session runs is not the one on the plain PATH.
+ *  - `env` — hosts with no keyring, where the API key has to be exported into the remote shell.
+ *
+ * The probe is EXPLICIT (a button, never on submit or on select): a wrong alias costs a
+ * ConnectTimeout, and a proot host can legitimately fail the plain lookup while its sessions
+ * work. Its result is a status ROW, not a dialog — nothing here is modal, and saving never
+ * waits for a probe.
+ */
+function AddHostForm({ onClose }: { onClose: () => void }): JSX.Element {
+  const [label, setLabel] = useState('')
+  const [sshAlias, setSshAlias] = useState('')
+  const [launchCommand, setLaunchCommand] = useState('')
+  const [envText, setEnvText] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [probe, setProbe] = useState<HostProbeResult | null>(null)
+  const [saved, setSaved] = useState<{ id: string; label: string } | null>(null)
+
+  async function save(): Promise<void> {
+    setBusy(true)
+    setError(null)
+    setProbe(null)
+    const env = parseEnvLines(envText)
+    try {
+      const host = await addHost({
+        label,
+        sshAlias,
+        ...(launchCommand.trim() ? { launchCommand: launchCommand.trim() } : {}),
+        ...(env ? { env } : {}),
+      })
+      setSaved({ id: host.id, label: host.label })
+    } catch (err) {
+      // `hostsAdd` rejects with the reason (a blank alias, a leading `-`, a bad env key);
+      // show it here while the form is still open.
+      setError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="w-full max-w-[560px] rounded-lg border border-border bg-secondary/70 p-3 text-[13px] text-foreground">
+      <div className="flex items-center justify-between gap-2">
+        <span className="font-semibold">Add an SSH host</span>
+        <Button variant="ghost" size="sm" onClick={onClose} aria-label="Close the host form">
+          <X className="size-3.5" aria-hidden />
+        </Button>
+      </div>
+      <div className="mt-2 grid grid-cols-2 gap-2">
+        <HostField label="Label">
+          <input
+            value={label}
+            onChange={(event) => setLabel(event.target.value)}
+            placeholder="Termux"
+            className={hostInputClass}
+          />
+        </HostField>
+        <HostField label="ssh alias">
+          <input
+            value={sshAlias}
+            onChange={(event) => setSshAlias(event.target.value)}
+            placeholder="termux"
+            spellCheck={false}
+            className={cn(hostInputClass, 'font-mono')}
+          />
+        </HostField>
+      </div>
+      <div className="mt-2">
+        <HostField label="Launch command (optional — defaults to `exec vibe-acp`)">
+          <input
+            value={launchCommand}
+            onChange={(event) => setLaunchCommand(event.target.value)}
+            placeholder="proot-distro login ubuntu -- bash -c 'cd . && exec vibe-acp'"
+            spellCheck={false}
+            className={cn(hostInputClass, 'font-mono')}
+          />
+        </HostField>
+      </div>
+      <div className="mt-2">
+        <HostField label="Environment (optional, one KEY=VALUE per line)">
+          <textarea
+            value={envText}
+            onChange={(event) => setEnvText(event.target.value)}
+            rows={2}
+            placeholder="MISTRAL_API_KEY=…"
+            spellCheck={false}
+            className={cn(hostInputClass, 'resize-y font-mono')}
+          />
+        </HostField>
+      </div>
+      <div className="mt-2 flex flex-wrap items-center gap-2">
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={busy || !label.trim() || !sshAlias.trim()}
+          onClick={() => void save()}
+        >
+          Save host
+        </Button>
+        <Button
+          variant="ghost"
+          size="sm"
+          disabled={!saved || busy}
+          title={saved ? 'Run `vibe-acp --version` over ssh' : 'Save the host first'}
+          onClick={() => {
+            if (!saved) return
+            setBusy(true)
+            void probeHost(saved.id)
+              .then(setProbe)
+              .finally(() => setBusy(false))
+          }}
+        >
+          Test connection
+        </Button>
+        {saved && <span className="text-muted-foreground">Saved as {saved.label}.</span>}
+      </div>
+      {probe && (
+        <div className="mt-2 text-[12px]">
+          <span className={probe.ok ? 'text-primary' : 'text-muted-foreground'}>
+            {probe.ok
+              ? `Connected — ${probe.vibeAcpVersion ?? 'vibe-acp answered'}`
+              : `Could not connect — ${probe.error ?? 'no answer'}`}
+          </span>
+        </div>
+      )}
+      {error && <div className="mt-2 text-[12px] text-destructive">{error}</div>}
+    </div>
+  )
+}
+
+/** One labelled field inside the add-host form. */
+function HostField({ label, children }: { label: string; children: React.ReactNode }): JSX.Element {
+  return (
+    <label className="flex flex-col gap-1">
+      <span className="text-[12px] text-muted-foreground">{label}</span>
+      {children}
+    </label>
+  )
+}
+
+/** The form fields' shared look — the app's input surface at form scale. */
+const hostInputClass =
+  'w-full rounded-md border border-border bg-sidebar px-2 py-1 text-[13px] text-foreground outline-none placeholder:text-muted-foreground focus-visible:outline-2 focus-visible:outline-offset-1'
 
 /**
  * The project chip: WHICH folder the session runs in. A pill naming the project
@@ -213,6 +455,12 @@ function ProjectChip({
   onOpenProject: () => void
   opening: boolean
 }): JSX.Element {
+  // A remote Workspace is persisted with its synthetic `ssh://…` dir and appears in recents
+  // like any other — the terminal icon is how the list says "this one lives elsewhere" so a
+  // user does not confuse two Projects both named `work`.
+  const isRemoteWorkspace = workspaces.some(
+    (workspace) => workspace.id === selectedWorkspaceId && parseSshWorkspaceDir(workspace.dir) !== null,
+  )
   return (
     <span className={cn(chipInHeadlineClass, 'group/chip')}>
       <Menu>
@@ -226,14 +474,23 @@ function ProjectChip({
             />
           }
         >
-          <Folder className="size-4 shrink-0" aria-hidden />
+          {isRemoteWorkspace ? (
+            <Terminal className="size-4 shrink-0" aria-hidden />
+          ) : (
+            <Folder className="size-4 shrink-0" aria-hidden />
+          )}
           <span className="truncate">{name}</span>
         </MenuTrigger>
         <MenuContent align="start" className="max-h-[320px] overflow-y-auto">
           <MenuRadioGroup value={selectedWorkspaceId ?? ''} onValueChange={(id) => onPick(String(id))}>
             {workspaces.map((workspace) => (
               <MenuRadioItem key={workspace.id} value={workspace.id}>
-                <span className="block max-w-[220px] truncate">{workspace.displayName}</span>
+                <span className="flex items-center gap-1.5">
+                  {parseSshWorkspaceDir(workspace.dir) && (
+                    <Terminal className="size-3.5 shrink-0" aria-hidden />
+                  )}
+                  <span className="block max-w-[220px] truncate">{workspace.displayName}</span>
+                </span>
               </MenuRadioItem>
             ))}
           </MenuRadioGroup>

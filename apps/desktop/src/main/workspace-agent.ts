@@ -12,6 +12,8 @@ import {
 import { AcpClient, type SpawnFn } from './acp/client'
 import { handleFsReadTextFile, type ReadTextFn } from './acp/fs-read'
 import { handleFsWriteTextFile, type WriteTextFn } from './acp/fs-write'
+import { createSshSpawn, defaultSshExec, type SshExecFn } from './acp/ssh-spawn'
+import { createSshReadTextFile, createSshWriteTextFile } from './acp/ssh-fs'
 import {
   classifyAuthError,
   classifyAuthStatus,
@@ -25,6 +27,7 @@ import type {
   AuthState,
   PromptImage,
   PromptResult,
+  SshHostRecord,
   ThreadAgentControls,
   ThreadConfigAxis,
   ThreadInfo,
@@ -55,6 +58,32 @@ const CLIENT_INFO = { name: 'better-vibe', version: '1.0.0' } as const
  * in ~1s (acp-capture), so this is generous headroom, not a normal-path wait.
  */
 const PRIMARY_SESSION_OPEN_TIMEOUT_MS = 5000
+
+/**
+ * The same bound for an SSH host, and the reason it has to be a different number.
+ *
+ * Locally, a `session/new` that has not answered in five seconds means something is
+ * wrong. On a remote device — the motivating one is an old Android phone running a
+ * proot distribution over wifi — it means nothing at all: the process tree is being
+ * created through ssh, `vibe-acp` is a Python program starting cold, and a 30–90 s
+ * answer is NORMAL on the first open (verified against the real device). Keeping the
+ * local bound for remote hosts would make the stage drop to a null-controls draft on
+ * every first open, so the user would never see the remote agent's real Mode/Model
+ * lists — the exact information ADR-0012's eager session exists to provide.
+ *
+ * So: one bound per host kind, both overridable (`primarySessionOpenTimeoutMs`) so a
+ * test — or a future host kind — never has to wait out a real clock.
+ */
+const SSH_PRIMARY_SESSION_OPEN_TIMEOUT_MS = 120_000
+
+/**
+ * The eager-open bound for a host kind (see the two constants above). Exported so the
+ * policy is assertable without waiting out either bound — a 120 s test would be the only
+ * way to observe it otherwise.
+ */
+export function primaryOpenTimeoutFor(sessionHost: SessionHost | undefined): number {
+  return sessionHost?.kind === 'ssh' ? SSH_PRIMARY_SESSION_OPEN_TIMEOUT_MS : PRIMARY_SESSION_OPEN_TIMEOUT_MS
+}
 
 export const AUTH_HINT =
   'Run `vibe` to sign in, or `vibe --setup` to configure your Mistral Vibe account.'
@@ -123,9 +152,41 @@ interface SessionNewResult {
   configOptions?: unknown
 }
 
+/**
+ * Where this agent's session runs (docs/specs/session-stage.md, phase 2).
+ *
+ * `local` is the original behavior: `workspaceDir` is an absolute LOCAL path that both
+ * this process and the agent share. `ssh` runs the SAME ACP transport over
+ * `ssh <alias>`, and adds the one thing a remote agent forces us to split in two:
+ *
+ *   `remoteDir` — the directory the REMOTE agent works in. It is what `session/new`'s
+ *                 `cwd` carries (the remote agent resolves its own paths) and what the
+ *                 composed launch line `cd`s into. It does not exist on this machine.
+ *
+ *   `workspaceDir` (the OPTION below) — the KEY. Nothing on this side may assume a
+ *                 `workspaceDir` is a local path: the warm pool
+ *                 keys on it, the metadata store persists it, and the renderer uses it
+ *                 as the Workspace identity. For a remote Workspace that key is the
+ *                 synthetic `ssh://<hostId>/<remoteDir>` (shared/ssh-workspace.ts), so
+ *                 `~/work` on two different phones can never collide — with each other
+ *                 or with a local `~/work`.
+ *
+ * The split is explicit rather than "the same string in two moods" because the failure
+ * modes differ in kind: feeding a remote path to a local fs call writes the wrong file,
+ * and feeding a synthetic key to ACP makes the remote agent fail to `cd` at all.
+ */
+export type SessionHost =
+  | { kind: 'local' }
+  | { kind: 'ssh'; host: SshHostRecord; remoteDir: string }
+
 export interface WorkspaceAgentOptions {
-  /** Absolute path to the Workspace directory. */
+  /**
+   * The Workspace KEY (see {@link SessionHost}): an absolute LOCAL path for a local
+   * agent, the synthetic `ssh://…` key for an ssh one. Never the remote path.
+   */
   workspaceDir: string
+  /** Where the session runs. Defaults to `local`. */
+  sessionHost?: SessionHost
   /** Resolved login-shell environment (PATH etc.) for spawning vibe-acp. */
   env?: NodeJS.ProcessEnv
   /** Override the launch command (default `vibe-acp`). */
@@ -138,11 +199,28 @@ export interface WorkspaceAgentOptions {
   writeTextFile?: WriteTextFn
   /** Open a URL in the system browser (delegated sign-in). Injected for testing. */
   openUrl?: (url: string) => void
+  /**
+   * Override the eager-`session/new` bound (ADR-0012). Defaults to
+   * `PRIMARY_SESSION_OPEN_TIMEOUT_MS`, or `SSH_PRIMARY_SESSION_OPEN_TIMEOUT_MS` for an
+   * ssh host — see both constants for why they differ.
+   */
+  primarySessionOpenTimeoutMs?: number
+  /** The ssh one-shot executor (probe/fs), injected for testing. */
+  sshExec?: SshExecFn
 }
 
 export class WorkspaceAgent extends EventEmitter {
   private readonly client: AcpClient
   private readonly workspaceDirValue: string
+  /**
+   * The directory ACP requests carry: the Workspace key for a local agent, the REMOTE
+   * path for an ssh one (see {@link SessionHost}). Every `session/new` / `session/load`
+   * `cwd` uses THIS, never `workspaceDir`, so a remote agent is never handed a
+   * filesystem path that only exists here.
+   */
+  private readonly acpCwd: string
+  private readonly sessionHostValue: SessionHost
+  private readonly primaryOpenTimeoutMs: number
   private readonly readTextFile?: ReadTextFn
   private readonly writeTextFile?: WriteTextFn
   private readonly openUrl?: (url: string) => void
@@ -221,14 +299,40 @@ export class WorkspaceAgent extends EventEmitter {
   constructor(options: WorkspaceAgentOptions) {
     super()
     this.workspaceDirValue = options.workspaceDir
-    this.readTextFile = options.readTextFile
-    this.writeTextFile = options.writeTextFile
+    this.sessionHostValue = options.sessionHost ?? { kind: 'local' }
+    const host = this.sessionHostValue
+    this.acpCwd = host.kind === 'ssh' ? host.remoteDir : options.workspaceDir
+    this.primaryOpenTimeoutMs =
+      options.primarySessionOpenTimeoutMs ?? primaryOpenTimeoutFor(this.sessionHostValue)
+    // Remote file I/O rides the same ssh exec seam as the probe (credential-less,
+    // BatchMode), unless a test injected its own answerer. Locally these stay undefined
+    // so `handleFs*` keeps its `node:fs` defaults — the local behavior is unchanged to
+    // the byte.
+    const sshDeps =
+      host.kind === 'ssh' ? { exec: options.sshExec ?? defaultSshExec, env: options.env } : null
+    this.readTextFile =
+      options.readTextFile ??
+      (host.kind === 'ssh' && sshDeps ? createSshReadTextFile(host.host, sshDeps) : undefined)
+    this.writeTextFile =
+      options.writeTextFile ??
+      (host.kind === 'ssh' && sshDeps ? createSshWriteTextFile(host.host, sshDeps) : undefined)
     this.openUrl = options.openUrl
+    // `options.spawn` is the PROCESS factory, and on an ssh host the process being spawned
+    // IS ssh — so it is handed to `createSshSpawn` as that factory rather than bypassing
+    // it. A test therefore fakes one child and still exercises the ssh composition, and a
+    // local agent is untouched (its factory spawns `vibe-acp` directly, as before).
+    const spawnFn: SpawnFn | undefined =
+      host.kind === 'ssh'
+        ? createSshSpawn(host.host, { cwd: host.remoteDir, env: options.env, spawn: options.spawn })
+        : options.spawn
     this.client = new AcpClient({
       command: options.command,
-      cwd: options.workspaceDir,
+      // An ssh transport's LOCAL cwd is irrelevant (the remote `cd` is composed into the
+      // command), and passing the remote path here would make `spawn` fail with ENOENT on
+      // a directory this machine does not have.
+      cwd: host.kind === 'ssh' ? undefined : options.workspaceDir,
       env: options.env,
-      spawn: options.spawn,
+      spawn: spawnFn,
     })
 
     // Forward raw protocol + lifecycle events; we do not interpret them here.
@@ -342,9 +446,18 @@ export class WorkspaceAgent extends EventEmitter {
     return this.loadSessionAvailableValue
   }
 
-  /** The absolute Workspace directory this agent operates in (for dedup). */
+  /**
+   * The Workspace KEY this agent operates in (for dedup): an absolute local path, or the
+   * synthetic `ssh://<hostId>/<remoteDir>` for a remote Workspace. See {@link SessionHost}
+   * for why this is deliberately NOT the directory ACP is told about.
+   */
   get workspaceDir(): string {
     return this.workspaceDirValue
+  }
+
+  /** Where this agent's session runs — the host main reads to route ssh-only features. */
+  get sessionHost(): SessionHost {
+    return this.sessionHostValue
   }
 
   /** Fold a fresh `_auth/status` result into the cached auth state + sign-out gate. */
@@ -555,7 +668,9 @@ export class WorkspaceAgent extends EventEmitter {
     let result: SessionNewResult
     try {
       result = await this.client.request<SessionNewResult>('session/new', {
-        cwd: this.workspaceDirValue,
+        // The agent's own path, deliberately: a remote `vibe-acp` resolves `cwd` on ITS
+        // filesystem, so this is the remote dir for an ssh host and the local one otherwise.
+        cwd: this.acpCwd,
         mcpServers: [],
       })
     } catch (err) {
@@ -610,7 +725,7 @@ export class WorkspaceAgent extends EventEmitter {
     }
     let timer: ReturnType<typeof setTimeout> | undefined
     const bound = new Promise<void>((resolve) => {
-      timer = setTimeout(resolve, PRIMARY_SESSION_OPEN_TIMEOUT_MS)
+      timer = setTimeout(resolve, this.primaryOpenTimeoutMs)
     })
     try {
       await Promise.race([this.primaryOpening, bound])
@@ -677,7 +792,7 @@ export class WorkspaceAgent extends EventEmitter {
     try {
       const result = await this.client.request<SessionNewResult>('session/load', {
         sessionId,
-        cwd: this.workspaceDirValue,
+        cwd: this.acpCwd,
         mcpServers: [],
       })
       const thread: ThreadInfo = {
@@ -923,9 +1038,13 @@ export class WorkspaceAgent extends EventEmitter {
   }
 
   private async serveFsWrite(id: number | string, params: unknown): Promise<void> {
+    // Confinement is a LOCAL concern (ADR-0004): it compares realpath'd LOCAL paths. A
+    // remote path cannot be resolved here at all, so passing the key through would refuse
+    // every legitimate remote write while protecting nothing — the remote path is the
+    // remote agent's own, and the user approved the tool call that produced it.
     const outcome = await handleFsWriteTextFile(params, {
       write: this.writeTextFile,
-      workspaceDir: this.workspaceDirValue,
+      workspaceDir: this.sessionHostValue.kind === 'ssh' ? undefined : this.workspaceDirValue,
     })
     if ('result' in outcome) this.client.respond(id, outcome.result)
     else this.client.respondError(id, outcome.error)

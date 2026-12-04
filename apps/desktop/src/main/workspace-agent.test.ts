@@ -8,9 +8,11 @@ import {
   SPAWN_HINT,
   WorkspaceAgent,
   WorkspaceAgentError,
+  primaryOpenTimeoutFor,
 } from './workspace-agent'
 import type { ChildProcessLike, SpawnFn } from './acp/client'
-import type { ThreadInfo } from '../shared/ipc'
+import type { SshExecFn } from './acp/ssh-spawn'
+import type { SshHostRecord, ThreadInfo } from '../shared/ipc'
 
 /**
  * Exercise the riskiest WorkspaceAgent logic with an injected fake child:
@@ -1691,5 +1693,158 @@ describe('WorkspaceAgent primary session (ADR-0012)', () => {
     expect(agent.primarySessionControls).toBeNull()
     expect(agent.consumePrimarySession()).toBeNull()
     expect(agent.hasSession(PRIMARY_ID)).toBe(false)
+  })
+})
+
+// --- SSH session hosts (docs/specs/session-stage.md, phase 2) ----------------
+
+/**
+ * A remote Workspace, end to end at the seams this class owns: which process is spawned,
+ * what `session/new` is told the directory is, and where the delegated `fs/*` calls go.
+ * The point of these tests is the SPLIT — the key (`workspaceDir`) versus the remote path
+ * (`session/new`'s `cwd`) — because getting it wrong writes the wrong file or makes the
+ * remote agent fail to `cd`, and neither is visible in a type check.
+ */
+describe('WorkspaceAgent on an SSH host', () => {
+  const HOST: SshHostRecord = { id: 'host-1', label: 'Termux', sshAlias: 'termux', addedAt: 1 }
+  const KEY = 'ssh://host-1/~/work'
+  const SSH_HOST = { kind: 'ssh', host: HOST, remoteDir: '~/work' } as const
+
+  /** A capturing fake child plus the argv its spawn was asked for. */
+  function sshAgent(overrides: {
+    sshExec?: SshExecFn
+    primarySessionOpenTimeoutMs?: number
+  } = {}): { agent: WorkspaceAgent; fake: CapturingFake; spawnCalls: { command: string; args: string[] }[] } {
+    const fake = makeCapturingFake()
+    const spawnCalls: { command: string; args: string[] }[] = []
+    const spawnFn: SpawnFn = (command, args) => {
+      spawnCalls.push({ command, args })
+      return fake.child
+    }
+    const agent = new WorkspaceAgent({
+      workspaceDir: KEY,
+      sessionHost: SSH_HOST,
+      spawn: spawnFn,
+      sshExec: overrides.sshExec,
+      ...(overrides.primarySessionOpenTimeoutMs
+        ? { primarySessionOpenTimeoutMs: overrides.primarySessionOpenTimeoutMs }
+        : {}),
+    })
+    return { agent, fake, spawnCalls }
+  }
+
+  /** Start an ssh agent and answer initialize + _auth/status. */
+  async function startReady(
+    overrides: Parameters<typeof sshAgent>[0] = {},
+  ): Promise<{ agent: WorkspaceAgent; fake: CapturingFake; spawnCalls: { command: string; args: string[] }[] }> {
+    const made = sshAgent(overrides)
+    const started = made.agent.start()
+    made.fake.feed(JSON.stringify({ jsonrpc: '2.0', id: 1, result: { protocolVersion: 1 } }) + '\n')
+    await new Promise((r) => setTimeout(r, 0))
+    made.fake.feed(
+      JSON.stringify({ jsonrpc: '2.0', id: 2, result: { authenticated: true, authState: 'os_keyring' } }) + '\n',
+    )
+    await started
+    return made
+  }
+
+  it('spawns ssh with the composed remote line instead of a local vibe-acp', async () => {
+    const { spawnCalls } = await startReady()
+
+    expect(spawnCalls).toHaveLength(1)
+    expect(spawnCalls[0].command).toBe('ssh')
+    expect(spawnCalls[0].args).toEqual([
+      '-o',
+      'BatchMode=yes',
+      '-o',
+      'ConnectTimeout=15',
+      '-T',
+      'termux',
+      // `~` resolves through $HOME: a single-quoted tilde never expands (verified on the phone).
+      `cd "$HOME"/'work' && exec vibe-acp`,
+    ])
+  })
+
+  it('keys the agent by the ssh:// workspace key but tells ACP the REMOTE dir', async () => {
+    const { agent, fake } = await startReady()
+    expect(agent.workspaceDir).toBe(KEY)
+
+    const opening = agent.openPrimarySession()
+    fake.feed(JSON.stringify({ jsonrpc: '2.0', id: 3, result: { sessionId: 'sess-1' } }) + '\n')
+    await opening
+
+    const sessionNew = sent(fake).find((m) => m.method === 'session/new')
+    // The remote agent resolves `cwd` on ITS filesystem — the synthetic key here would
+    // make it fail to enter the project at all.
+    expect((sessionNew?.params as { cwd?: string } | undefined)?.cwd).toBe('~/work')
+  })
+
+  it('serves fs/read_text_file over ssh, decoding base64 from the remote path', async () => {
+    const calls: string[][] = []
+    const sshExec: SshExecFn = async (command, args) => {
+      calls.push([command, ...args])
+      return { code: 0, stdout: Buffer.from('remote contents').toString('base64'), stderr: '' }
+    }
+    const { fake } = await startReady({ sshExec })
+
+    fake.feed(
+      JSON.stringify({
+        jsonrpc: '2.0',
+        id: 99,
+        method: 'fs/read_text_file',
+        params: { path: '/home/u/work/a.ts' },
+      }) + '\n',
+    )
+    await new Promise((r) => setTimeout(r, 0))
+
+    expect(calls[0].at(-1)).toBe("base64 -w0 '/home/u/work/a.ts'")
+    // The reply is a RESPONSE to id 99 carrying the decoded text.
+    const reply = fake.writes
+      .map((w) => JSON.parse(w) as { id?: number; result?: { content?: string } })
+      .find((message) => message.id === 99)
+    expect(reply?.result?.content).toBe('remote contents')
+  })
+
+  it('serves fs/write_text_file over ssh without applying LOCAL confinement', async () => {
+    const calls: string[][] = []
+    const sshExec: SshExecFn = async (command, args) => {
+      calls.push([command, ...args])
+      return { code: 0, stdout: '', stderr: '' }
+    }
+    const { fake } = await startReady({ sshExec })
+
+    fake.feed(
+      JSON.stringify({
+        jsonrpc: '2.0',
+        id: 100,
+        method: 'fs/write_text_file',
+        // Deliberately OUTSIDE the (synthetic) workspace key: a remote path has no local
+        // containment to check, and refusing it would break every remote edit.
+        params: { path: '/etc/hosts-like/remote.txt', content: 'hi' },
+      }) + '\n',
+    )
+    await new Promise((r) => setTimeout(r, 0))
+
+    const base64 = Buffer.from('hi', 'utf8').toString('base64')
+    expect(calls[0].at(-1)).toBe(`printf %s '${base64}' | base64 -d > '/etc/hosts-like/remote.txt'`)
+    const reply = fake.writes
+      .map((w) => JSON.parse(w) as { id?: number; result?: unknown; error?: unknown })
+      .find((message) => message.id === 100)
+    expect(reply?.result).toEqual({})
+    expect(reply?.error).toBeUndefined()
+  })
+})
+
+describe('primaryOpenTimeoutFor (ADR-0012 eager-open bound)', () => {
+  it('keeps the local default and gives an ssh host a cold-start-sized bound', () => {
+    expect(primaryOpenTimeoutFor(undefined)).toBe(5000)
+    expect(primaryOpenTimeoutFor({ kind: 'local' })).toBe(5000)
+    // A phone's first `session/new` takes 30–90 s (verified); 5 s would silently drop the
+    // remote agent's real controls on every first open.
+    expect(primaryOpenTimeoutFor({
+      kind: 'ssh',
+      host: { id: 'h', label: 'L', sshAlias: 'a', addedAt: 1 },
+      remoteDir: '~/w',
+    })).toBe(120_000)
   })
 })

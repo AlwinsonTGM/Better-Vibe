@@ -112,6 +112,10 @@ import { registerGitIpc } from './git/register-ipc'
 import { registerFilesIpc } from './files/register-ipc'
 import { registerSkillsIpc } from './skills/register-ipc'
 import { registerModelCatalogIpc } from './model-catalog/register-ipc'
+import { HostStore } from './hosts/host-store'
+import { registerHostsIpc } from './hosts/register-ipc'
+import { remoteWorkspaceDisplayName, resolveSessionHostTarget } from './hosts/session-host-target'
+import { parseSshWorkspaceDir } from '../shared/ssh-workspace'
 import { createBotLifecycleDeps, registerBotsIpc } from './bots/register-ipc'
 import { cleanRemovedBots } from './bots/clean-removed-bots'
 import { botNamesByThread, markBotThreads } from './bots/mark-bot-threads'
@@ -163,6 +167,45 @@ if (process.env.VIBE_MISTRO_USER_DATA) {
 }
 
 /**
+ * The configured SSH session hosts (docs/specs/session-stage.md, phase 2). Assigned at
+ * ready, before any window exists — the store is loaded once and read synchronously
+ * afterwards, because `createWorkspaceAgent` below runs inside the pool's synchronous
+ * `acquire`. Null only in the window between process start and `app.whenReady()`.
+ */
+let hostStore: HostStore | null = null
+
+/**
+ * Mint the agent for a Workspace KEY. The key IS the identity main routes everywhere
+ * (pool, metadata, renderer), so this is where a synthetic `ssh://<hostId>/<remoteDir>`
+ * turns back into {host, remote dir} and a local path passes straight through.
+ *
+ * Unknown host: throws, because a pool entry must be an agent. The user-facing version of
+ * this failure lives in `resolveSessionHostTarget` (the `startThread` handler checks
+ * there and returns a readable error), so reaching this throw means the host vanished
+ * mid-request or a headless caller asked for a removed host — both should be loudly
+ * visible in the log rather than silently re-homed.
+ */
+function createWorkspaceAgent(workspaceKey: string): WorkspaceAgent {
+  const ssh = parseSshWorkspaceDir(workspaceKey)
+  if (!ssh) {
+    return new WorkspaceAgent({
+      workspaceDir: workspaceKey,
+      env: getShellEnv(),
+      // Delegated sign-in (#12): open the returned signInUrl in the system browser.
+      openUrl: (url) => void shell.openExternal(url),
+    })
+  }
+  const host = hostStore?.get(ssh.hostId) ?? null
+  if (!host) throw new Error(`No SSH host configured for ${workspaceKey}.`)
+  return new WorkspaceAgent({
+    workspaceDir: workspaceKey,
+    sessionHost: { kind: 'ssh', host, remoteDir: ssh.remoteDir },
+    env: getShellEnv(),
+    openUrl: (url) => void shell.openExternal(url),
+  })
+}
+
+/**
  * The warm-agent pool (ADR-0006 decision 3, TB2 #47): one `vibe-acp` agent per
  * OPEN Workspace, lazily spawned on first select and kept warm thereafter — the
  * lifecycle owner that replaces the old dispose-then-respawn `agents` map. The
@@ -170,13 +213,7 @@ if (process.env.VIBE_MISTRO_USER_DATA) {
  * handle per Workspace), so `signIn`/`prompt`/etc resolve via `pool.get(agentId)`.
  */
 const pool = new AgentPool({
-  createAgent: (workspaceDir) =>
-    new WorkspaceAgent({
-      workspaceDir,
-      env: getShellEnv(),
-      // Delegated sign-in (#12): open the returned signInUrl in the system browser.
-      openUrl: (url) => void shell.openExternal(url),
-    }),
+  createAgent: createWorkspaceAgent,
   // Graceful teardown on dispose/evict/stopAgent (TB5 #50, acceptance #3): best-
   // effort `session/close` each hosted session THEN terminate. Fire-and-forget —
   // the pool updates its maps synchronously and the child shuts down in the
@@ -725,17 +762,32 @@ function continueConnection(
  * read-only userData) must NEVER reject the connect flow — the renderer's onClick
  * has no `.catch`, so a throw here would wedge the UI on "Launching…".
  */
-async function recordWorkspaceOpen(deps: MainDeps, workspaceDir: string): Promise<string | null> {
+async function recordWorkspaceOpen(
+  deps: MainDeps,
+  workspaceDir: string,
+  displayName: string = basename(workspaceDir),
+): Promise<string | null> {
   try {
     const ws = await deps.store.upsertWorkspace({
       dir: workspaceDir,
-      displayName: basename(workspaceDir),
+      displayName,
     })
     return ws.id
   } catch {
     // A persistence failure is non-fatal — the connect flow proceeds (degraded).
     return null
   }
+}
+
+/**
+ * The recents label for a Workspace KEY: the REMOTE dir's basename for an ssh Workspace,
+ * the local dir's basename otherwise (unchanged for every existing Workspace). The remote
+ * side uses POSIX rules because the path belongs to the other machine — `node:path` would
+ * split `~/work` correctly on Linux but is the wrong authority for a remote path.
+ */
+function workspaceDisplayName(workspaceKey: string): string {
+  const ssh = parseSshWorkspaceDir(workspaceKey)
+  return ssh ? remoteWorkspaceDisplayName(ssh.remoteDir) : basename(workspaceKey)
 }
 
 /**
@@ -909,6 +961,10 @@ function registerIpc(deps: MainDeps): void {
   registerFilesIpc({ pool, cache: filesListCache })
   registerSkillsIpc()
   registerModelCatalogIpc()
+  // SSH session hosts (docs/specs/session-stage.md, phase 2): CRUD over the store loaded
+  // at ready, plus the user-initiated connection test. The env getter is lazy like the
+  // other registrars', so `getShellEnv`'s login-shell probe stays off the launch path.
+  if (hostStore) registerHostsIpc({ store: hostStore, env: getShellEnv })
   registerBotsIpc({
     bots: deps.bots,
     threads: deps.store,
@@ -1080,11 +1136,19 @@ function registerIpc(deps: MainDeps): void {
   })
 
   ipcMain.handle(IPC.startThread, async (_event, args: StartThreadArgs): Promise<StartThreadResult> => {
+    // Where to run (docs/specs/session-stage.md, phase 2): a local request passes its
+    // directory through untouched, an ssh one becomes its synthetic `ssh://<id>/<dir>` key.
+    // EVERYTHING below uses `target.workspaceKey` — the pool key and the persisted dir —
+    // so a remote Workspace can never collide with a local directory of the same name, and
+    // the REMOTE path only ever reaches the transport (never a local fs call).
+    const target = resolveSessionHostTarget(args, (hostId) => hostStore?.get(hostId) ?? null)
+    if (!target.ok) return { ok: false, kind: 'error', error: target.error, hint: null }
+
     // Warm pool (ADR-0006 decision 3): lazily spawn this Workspace's agent on its
     // first select and REUSE it thereafter — no dispose-then-respawn. A reused warm
     // agent skips the handshake (start() early-returns below) and its event tee is
     // already wired, so a re-select / continue never re-handshakes.
-    const { agentId, agent } = acquireWiredAgent(deps, args.workspaceDir)
+    const { agentId, agent } = acquireWiredAgent(deps, target.workspaceKey)
 
     // Enforce the warm-count cap right after warming this Workspace (TB5 #50): if
     // we're now over MAX_WARM_AGENTS, trim the least-recently-active UNPROTECTED
@@ -1095,7 +1159,7 @@ function registerIpc(deps: MainDeps): void {
     // Persist the Workspace open up front (ADR-0005), so even a not-signed-in
     // Workspace shows in the cold list. Best-effort — must not reject connect.
     // Its id seeds a fresh draft's first-prompt upsert (below).
-    const workspaceId = await recordWorkspaceOpen(deps, args.workspaceDir)
+    const workspaceId = await recordWorkspaceOpen(deps, target.workspaceKey, workspaceDisplayName(target.workspaceKey))
 
     try {
       // Idempotent: spawns + handshakes a fresh agent, no-ops a warm one (already
@@ -1106,7 +1170,7 @@ function registerIpc(deps: MainDeps): void {
       // but don't open a Thread — session/new would fail with -32000. The renderer
       // shows the sign-in panel and re-tries openThread after sign-in.
       if (agent.authState === 'not-signed-in') {
-        return { ok: false, kind: 'not-signed-in', agentId, workspaceDir: args.workspaceDir, authMethods: agent.authMethods }
+        return { ok: false, kind: 'not-signed-in', agentId, workspaceDir: target.workspaceKey, authMethods: agent.authMethods }
       }
 
       // Open the Workspace's eager primary session (ADR-0012) so a draft's/continue's
@@ -1148,7 +1212,7 @@ function registerIpc(deps: MainDeps): void {
     const agent = pool.get(args.agentId)
     if (!agent) return { ok: false, kind: 'error', error: `No active agent for id ${args.agentId}.`, hint: null }
     pool.touch(args.agentId) // landing in a Thread is activity — outrank idle peers (TB5 #50)
-    const workspaceId = await recordWorkspaceOpen(deps, agent.workspaceDir)
+    const workspaceId = await recordWorkspaceOpen(deps, agent.workspaceDir, workspaceDisplayName(agent.workspaceDir))
     // Open the eager primary session (ADR-0012) for this post-sign-in draft too, so
     // its picker reads real controls and its first prompt reuses it. Best-effort —
     // a failure falls back to a null-controls draft. No-op if one is already open.
@@ -1609,6 +1673,13 @@ app.whenReady().then(async () => {
   await store.load()
   console.log(`[main] metadata store engine: ${engine}`)
   stateDbGlobal = stateDb
+
+  // The SSH session hosts (docs/specs/session-stage.md, phase 2). Loaded BEFORE
+  // `registerIpc` and before the first window, because the pool's `createAgent` decodes
+  // a `ssh://` key synchronously and needs the list already in memory. `load` never
+  // rejects (an unreadable file yields no hosts), so this cannot block startup.
+  hostStore = new HostStore(app.getPath('userData'))
+  await hostStore.load()
 
   // The per-Thread transcript store (ADR-0005/0019): the same `state.sqlite`
   // as the metadata store (never split-brain), with the one-time JSONL import
