@@ -1,50 +1,71 @@
-import { useEffect, useRef, useState, type JSX, type KeyboardEvent } from 'react'
-import { ArrowUp, Check, Copy, Monitor } from 'lucide-react'
-import { Glass, Button as GlassButton } from 'glisse'
-import type { VibeDetectResult } from '../../../shared/ipc'
+import { useEffect, useRef, useState, type JSX } from 'react'
+import { Check, Copy } from 'lucide-react'
+import { Button as GlassButton } from 'glisse'
+import type { ListMetadataResult, ThreadModels, VibeDetectResult } from '../../../shared/ipc'
 import { INSTALL_COMMAND, INSTALL_DOCS_URL, INSTALL_HINT } from '../../../shared/install-guidance'
 import { Button } from '../ui/button'
 import { CodeText } from '../ui/code-text'
 import { Environment } from '../settings/Environment'
-import { Logo } from './logo'
-import { heroHeadline } from './hero-headline'
-import { greetingForHour } from './greeting'
 import type { FirstRunState } from './first-run'
+import { HeroMark, HeroRoot } from './new-session/NewSessionScreen'
+import { NewSessionScreen } from './new-session/NewSessionScreen'
+import { greetingForHour } from './greeting'
+import { Logo } from './logo'
+import type { ConnectState } from '../connection/routing'
 
 /**
- * The first-run / empty outlet shown when nothing is connected or selected (#49).
- * Driven by the pure `firstRunState`: when `vibe` / `vibe-acp` is missing the env
- * status is surfaced PROMINENTLY here (the user can't proceed until it's
- * installed); when the toolchain's present but no Workspaces exist it nudges
- * Open-project; once everything's set up it's the NEW-CHAT HERO, modeled on the
- * reference Vibe Desktop welcome screen: the liquid-glass Mistral mark, a
- * time-of-day greeting, and — the point of the redesign — a composer input that
- * actually starts the chat right away (Enter sends; App routes the text through
- * the first-prompt handoff so the turn runs the moment a Thread exists).
+ * The first-run / empty outlet, now a ROUTER over {@link FirstRunState} (docs/specs/
+ * session-stage.md): `needs-install` and `no-workspaces` keep their dedicated
+ * first-run surfaces, and `idle` — the state with the toolchain present and
+ * Workspaces existing — is the NEW-SESSION SCREEN itself (the session stage:
+ * greeting + host/project chips + composer). The hero visuals (HeroRoot/HeroMark)
+ * live with the screen; the first-run branches reuse them so first run doesn't
+ * look like an afterthought.
  */
 export function EmptyState({
   state,
   detect,
   loading,
   opening,
-  workspaceName,
-  chatTargetName = null,
+  workspaces,
+  selectedWorkspaceId,
+  connect,
+  models,
+  modelPick,
   onStartChat,
   onRecheck,
   onOpenProject,
+  onPickModel,
+  onPickWorkspace,
+  onClearWorkspace,
+  onRetryConnect,
 }: {
   state: FirstRunState
   detect: VibeDetectResult | null
   loading: boolean
   opening: boolean
-  /** The selected Workspace's name, emphasized in the idle hero headline (or null). */
-  workspaceName: string | null
-  /** The Workspace the hero input will start the thread in (its display name). */
-  chatTargetName?: string | null
-  /** Idle hero: submit the typed text — App starts the thread and sends it. */
-  onStartChat?: (text: string) => void
+  /** Every persisted Workspace — the session screen's project picker list. */
+  workspaces: ListMetadataResult
+  /** The project the session will start in, or null when cleared ("NO PROJECT"). */
+  selectedWorkspaceId: string | null
+  /** The target Workspace's connection state (the screen narrates the warm-up). */
+  connect: ConnectState
+  /** The warm agent's advertised models, once connected (drives the dropdown). */
+  models: ThreadModels | null
+  /** The Workspace's persisted model pick. */
+  modelPick: string | null
+  /** Submit the typed text — App starts the thread and sends the first prompt. */
+  onStartChat: (text: string) => void
   onRecheck: () => void
   onOpenProject: () => void
+  /** Record a model pick as the Workspace's standing intent. */
+  onPickModel: (modelId: string) => void
+  /** Pick the target project from the session screen's picker. */
+  onPickWorkspace: (workspaceId: string) => void
+  /** Clear the project chip. */
+  onClearWorkspace: () => void
+  /** Retry a failed agent warm-up. */
+  onRetryConnect: () => void
 }): JSX.Element {
   if (state === 'needs-install') {
     return (
@@ -66,9 +87,9 @@ export function EmptyState({
     )
   }
   if (state === 'no-workspaces') {
-    // Same hero shape as the idle state below (logo + greeting + big headline,
-    // left-aligned over the aurora) so first run doesn't look like an
-    // afterthought; the CLI install steps ride along in a quiet card.
+    // Same hero shape as the session screen (logo + big left-aligned headline over
+    // the aurora) so first run doesn't look like an afterthought; the CLI install
+    // steps ride along in a quiet card.
     return (
       <HeroRoot>
         <HeroMark />
@@ -110,54 +131,23 @@ export function EmptyState({
       </HeroRoot>
     )
   }
-  // idle — the new-chat hero. `heroHeadline` stays the pure source of the
-  // headline; the greeting leads it, and the glass composer answers it.
-  const headline = heroHeadline(workspaceName)
+  // idle — the session stage (the new-session screen owns the layout).
   return (
-    <HeroRoot>
-      <HeroMark />
-      <HeroGreeting />
-      <h1 className="text-[37px] font-semibold tracking-[-0.6px] text-foreground">
-        {headline.lead}
-        {headline.name && <span className="text-primary">{headline.name}</span>}
-        {headline.tail}
-      </h1>
-      {onStartChat ? (
-        <HeroComposer targetName={chatTargetName} onStartChat={onStartChat} />
-      ) : (
-        <p className="hint">
-          Select a thread from the sidebar to view it, or open a project to start a live agent.
-        </p>
-      )}
-    </HeroRoot>
+    <NewSessionScreen
+      workspaces={workspaces}
+      selectedWorkspaceId={selectedWorkspaceId}
+      connect={connect}
+      models={models}
+      modelPick={modelPick}
+      opening={opening}
+      onStartChat={onStartChat}
+      onOpenProject={onOpenProject}
+      onPickModel={onPickModel}
+      onPickWorkspace={onPickWorkspace}
+      onClearWorkspace={onClearWorkspace}
+      onRetryConnect={onRetryConnect}
+    />
   )
-}
-
-/**
- * The hero's outer shell: the aurora the glass sits over (glisse bends what is
- * behind it, so the hero paints something worth bending — the palette's own
- * key-light spectrum), and the left-aligned column the reference welcome screen
- * uses, slightly above optical center.
- */
-function HeroRoot({ children }: { children: React.ReactNode }): JSX.Element {
-  return (
-    <div className="relative h-full">
-      <div
-        aria-hidden
-        data-glisse-backdrop=""
-        className="liquid-aurora pointer-events-none absolute inset-0"
-      />
-      <div className="relative ml-[clamp(40px,12%,200px)] flex h-full w-[min(720px,62%)] flex-col justify-center gap-6 pb-[6vh]">
-        {children}
-      </div>
-    </div>
-  )
-}
-
-/** The liquid-glass Mistral mark, hero-sized (vision pass: 56 read quiet, 96
- *  better, 104 carries the hero against a 37px headline). */
-function HeroMark(): JSX.Element {
-  return <Logo size={104} />
 }
 
 /** The time-of-day greeting line ("Late night", per the reference). */
@@ -165,88 +155,6 @@ function HeroGreeting(): JSX.Element {
   return (
     <div className="text-[12px] font-medium uppercase tracking-[0.18em] text-muted-foreground">
       {greetingForHour(new Date().getHours())}
-    </div>
-  )
-}
-
-/**
- * The hero composer: a glisse Glass card (the same material as the rest of the
- * liquid-glass wave) holding an auto-growing textarea, a chip naming the
- * Workspace the thread will start in, and the send action. Enter sends (IME
- * composition guarded), Shift+Enter breaks the line. Submitting hands the text
- * UP to App (`onStartChat`), which starts the Thread and runs the turn — the
- * user can chat right away, before any Thread exists.
- */
-function HeroComposer({
-  targetName,
-  onStartChat,
-}: {
-  targetName: string | null
-  onStartChat: (text: string) => void
-}): JSX.Element {
-  const [text, setText] = useState('')
-  const taRef = useRef<HTMLTextAreaElement>(null)
-
-  // Auto-grow with the text: the reference box is a quiet ~85px at rest and
-  // stretches for long prompts, capped before it crowds the hero.
-  useEffect(() => {
-    const el = taRef.current
-    if (!el) return
-    el.style.height = 'auto'
-    el.style.height = `${Math.min(el.scrollHeight, 180)}px`
-  }, [text])
-
-  function submit(): void {
-    const trimmed = text.trim()
-    if (!trimmed) return
-    setText('')
-    onStartChat(trimmed)
-  }
-
-  function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>): void {
-    if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
-      event.preventDefault()
-      submit()
-    }
-  }
-
-  return (
-    <div className="flex flex-col gap-2.5">
-      <Glass
-        variant="regular"
-        className="liquid-composer flex flex-col gap-2.5 p-3.5"
-        style={{ borderRadius: 'calc(var(--bv-v2-r-lg, 10px) + 6px)' }}
-      >
-        <textarea
-          ref={taRef}
-          autoFocus
-          aria-label="Start a new chat"
-          rows={2}
-          value={text}
-          onChange={(event) => setText(event.target.value)}
-          onKeyDown={onKeyDown}
-          placeholder="What do you want to build?"
-          className="max-h-[180px] w-full resize-none border-0 bg-transparent px-1.5 py-0.5 text-[15px] leading-6 text-foreground outline-none placeholder:text-muted-foreground"
-        />
-        <div className="flex items-center justify-between gap-3">
-          <span className="inline-flex min-w-0 items-center gap-1.5 rounded-md border border-border bg-secondary/70 px-2.5 py-1 text-[12px] text-secondary-foreground">
-            <Monitor className="size-3.5 shrink-0" aria-hidden />
-            <span className="truncate">{targetName ?? 'New thread'}</span>
-          </span>
-          <GlassButton
-            variant="filled"
-            icon={<ArrowUp className="size-4" aria-hidden />}
-            aria-label="Send message"
-            disabled={!text.trim()}
-            onClick={submit}
-            className={text.trim() ? undefined : 'opacity-35'}
-          />
-        </div>
-      </Glass>
-      <p className="hint text-left">
-        ⏎ starts a live thread{targetName ? ` in ${targetName}` : ''}. Or pick a thread from the
-        sidebar.
-      </p>
     </div>
   )
 }

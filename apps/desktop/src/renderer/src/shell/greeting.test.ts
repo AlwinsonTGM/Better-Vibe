@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { greetingForHour, greetingLabel, timeOfDay } from './greeting'
+import { greetingForHour, greetingLabel, sessionGreetingWord, timeOfDay } from './greeting'
 
 describe('timeOfDay', () => {
   it('splits the day into the four reference greetings', () => {
@@ -36,5 +36,21 @@ describe('greetingForHour', () => {
   it('composes the two halves', () => {
     expect(greetingForHour(23)).toBe('Late night')
     expect(greetingForHour(9)).toBe('Good morning')
+  })
+})
+
+describe('sessionGreetingWord', () => {
+  it('matches the reference session_greetings wording (no "Good" prefix)', () => {
+    expect(sessionGreetingWord(9)).toBe('Morning')
+    expect(sessionGreetingWord(13)).toBe('Afternoon')
+    expect(sessionGreetingWord(19)).toBe('Evening')
+    expect(sessionGreetingWord(23)).toBe('Late night')
+  })
+
+  it('clamps out-of-range hours like timeOfDay', () => {
+    expect(sessionGreetingWord(3)).toBe('Late night')
+    // 28 wraps to hour 4 — still the small hours, not the next morning.
+    expect(sessionGreetingWord(28)).toBe('Late night')
+    expect(sessionGreetingWord(29)).toBe('Morning')
   })
 })

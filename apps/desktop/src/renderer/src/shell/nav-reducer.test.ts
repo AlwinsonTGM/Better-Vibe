@@ -60,6 +60,56 @@ describe('navReducer', () => {
     expect(navReducer(start, { type: 'clear' })).toEqual(initialNavState)
   })
 
+  describe('New-session view (the session stage, docs/specs/session-stage.md)', () => {
+    it('open-new-session switches views, keeps the Workspace, drops the Thread selection', () => {
+      const start: NavState = { selectedWorkspaceId: 'w1', selectedThreadId: 't1', view: 'conversation' }
+      expect(navReducer(start, { type: 'open-new-session' })).toEqual({
+        selectedWorkspaceId: 'w1',
+        selectedThreadId: null,
+        view: 'new-session',
+      })
+    })
+
+    it('open-new-session works with nothing selected (the cleared "NO PROJECT" screen)', () => {
+      expect(navReducer(initialNavState, { type: 'open-new-session' })).toEqual({
+        selectedWorkspaceId: null,
+        selectedThreadId: null,
+        view: 'new-session',
+      })
+    })
+
+    it('re-opening while already there is a no-op (same reference)', () => {
+      const start: NavState = { selectedWorkspaceId: 'w1', selectedThreadId: null, view: 'new-session' }
+      expect(navReducer(start, { type: 'open-new-session' })).toBe(start)
+    })
+
+    it('drops a form payload on the way in, like the other view swaps', () => {
+      const start: NavState = {
+        selectedWorkspaceId: 'w1',
+        selectedThreadId: null,
+        view: 'bot-form',
+        botForm: { mode: 'create', workspaceId: 'w1' },
+      }
+      const next = navReducer(start, { type: 'open-new-session' })
+      expect(next.view).toBe('new-session')
+      expect(next.botForm).toBeUndefined()
+    })
+
+    it('select-thread closes the new-session view (sending routes to the conversation)', () => {
+      const start: NavState = { selectedWorkspaceId: 'w1', selectedThreadId: null, view: 'new-session' }
+      expect(navReducer(start, { type: 'select-thread', workspaceId: 'w1', threadId: 't1' })).toEqual({
+        selectedWorkspaceId: 'w1',
+        selectedThreadId: 't1',
+        view: 'conversation',
+      })
+    })
+
+    it('clear closes the new-session view (the project chip × clears everything)', () => {
+      const start: NavState = { selectedWorkspaceId: 'w1', selectedThreadId: null, view: 'new-session' }
+      expect(navReducer(start, { type: 'clear' })).toEqual(initialNavState)
+    })
+  })
+
   describe('Settings view (#130)', () => {
     it('open-settings switches to the settings view, preserving the selection', () => {
       const start: NavState = { selectedWorkspaceId: 'w1', selectedThreadId: 't1', view: 'conversation' }

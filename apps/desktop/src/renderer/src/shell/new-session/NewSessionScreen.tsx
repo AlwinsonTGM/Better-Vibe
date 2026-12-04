@@ -1,0 +1,382 @@
+import { useEffect, useRef, useState, type JSX, type KeyboardEvent } from 'react'
+import { ArrowUp, Folder, Loader2, Monitor, Plus, X } from 'lucide-react'
+import { Glass, Button as GlassButton } from 'glisse'
+import type { ListMetadataResult, ThreadModels } from '../../../../shared/ipc'
+import type { ConnectState } from '../../connection/routing'
+import { cn } from '../../lib/utils'
+import { Menu, MenuContent, MenuItem, MenuRadioGroup, MenuRadioItem, MenuTrigger } from '../../ui/menu'
+import { Button } from '../../ui/button'
+import { ModelDropdown } from '../../model-picker/ModelDropdown'
+import { Logo } from '../logo'
+import { sessionGreetingWord } from '../greeting'
+
+/**
+ * The session stage (docs/specs/session-stage.md): the screen "New chat" routes to
+ * and the first-open hero, rebuilt onto the official Vibe Desktop's home pattern
+ * (adopted from its shipped strings — `session_greetings.*.start` /
+ * `host_selector` / `select_project`). The one-line greeting carries TWO live
+ * chips, exactly like the reference:
+ *
+ *   "Evening, let's start a [local session] in [Vibe Better Design] ×"
+ *
+ * — the SESSION-HOST chip (where the agent runs; Local today, SSH hosts next) and
+ * the PROJECT chip (which folder it runs in; removable, and re-pickable from the
+ * recents list). Below it, the composer: the model dropdown (the Workspace's
+ * standing pick, applied when the first prompt mints the session) and send.
+ *
+ * No thread exists on this screen BY DESIGN: a thread is minted only when the
+ * first prompt is sent (`onStartChat` → App's first-prompt seam), so clicking New
+ * chat any number of times leaves zero thread rows behind. The agent itself is
+ * PRE-WARMED (App connects the target Workspace on entry — ACP preload), and the
+ * screen narrates that: a quiet "Starting agent…" line while the spawn +
+ * handshake run, silence once warm.
+ */
+
+/** The label the host chip shows for the one host this phase ships. */
+const LOCAL_HOST_LABEL = 'local session'
+
+export function NewSessionScreen({
+  workspaces,
+  selectedWorkspaceId,
+  connect,
+  models,
+  modelPick,
+  opening,
+  onStartChat,
+  onOpenProject,
+  onPickModel,
+  onPickWorkspace,
+  onClearWorkspace,
+  onRetryConnect,
+}: {
+  /** Every persisted Workspace, for the project chip's picker menu. */
+  workspaces: ListMetadataResult
+  /** The project the session will start in, or null when the chip is cleared. */
+  selectedWorkspaceId: string | null
+  /** The target Workspace's connection state — the preload narrator + error rows. */
+  connect: ConnectState
+  /** The warm agent's advertised models, once connected (drives the dropdown). */
+  models: ThreadModels | null
+  /** The Workspace's persisted model pick (the dropdown's standing selection). */
+  modelPick: string | null
+  /** An Open-project dialog is in flight — busies the picker's "Open project…" row. */
+  opening: boolean
+  /** Submit the typed text — App starts the thread and sends the first prompt. */
+  onStartChat: (text: string) => void
+  /** Open a folder via the OS dialog (the picker menu's last row). */
+  onOpenProject: () => void
+  /** Record a model pick as the Workspace's standing intent. */
+  onPickModel: (modelId: string) => void
+  /** Pick the target project from the menu (also routes a sign-in through to it). */
+  onPickWorkspace: (workspaceId: string) => void
+  /** Clear the project chip — the "NO PROJECT" hero. */
+  onClearWorkspace: () => void
+  /** Retry a failed agent warm-up. */
+  onRetryConnect: () => void
+}): JSX.Element {
+  const selected = workspaces.find((w) => w.id === selectedWorkspaceId) ?? null
+  const connectNote = connectNoteFor(connect)
+  return (
+    <HeroRoot>
+      <HeroMark />
+      <h1 className="flex flex-wrap items-center gap-x-2 gap-y-2 text-[34px] leading-[1.25] font-semibold tracking-[-0.6px] text-foreground">
+        {sessionGreetingWord(new Date().getHours())}, let&rsquo;s start a{' '}
+        <HostChip />
+        {selected ? (
+          <>
+            {' '}
+            in{' '}
+            <ProjectChip
+              name={selected.displayName}
+              onClear={onClearWorkspace}
+              onPick={onPickWorkspace}
+              workspaces={workspaces}
+              selectedWorkspaceId={selectedWorkspaceId}
+              onOpenProject={onOpenProject}
+              opening={opening}
+            />
+          </>
+        ) : null}
+      </h1>
+      {!selected && (
+        <p className="-mt-3 text-[14px] text-muted-foreground">
+          Select or create a project to start a session.
+        </p>
+      )}
+      {connectNote && connectNote.kind === 'warming' && (
+        <div className="-mt-3 flex items-center gap-2 text-[13px] text-muted-foreground">
+          <Loader2 className="size-3.5 animate-spin" aria-hidden />
+          Starting agent…
+        </div>
+      )}
+      {connectNote && connectNote.kind === 'error' && (
+        <div className="-mt-2 flex max-w-[560px] items-start gap-2 text-[13px] text-muted-foreground">
+          <span className="min-w-0 flex-1">{connectNote.message}</span>
+          <Button variant="ghost" size="sm" onClick={onRetryConnect}>
+            Retry
+          </Button>
+        </div>
+      )}
+      {connectNote && connectNote.kind === 'needs-sign-in' && selected && (
+        <div className="-mt-2 flex max-w-[560px] items-start gap-2 text-[13px] text-muted-foreground">
+          <span className="min-w-0 flex-1">{connectNote.message}</span>
+          <Button variant="ghost" size="sm" onClick={() => onPickWorkspace(selected.id)}>
+            Sign in
+          </Button>
+        </div>
+      )}
+      <HeroComposer
+        hasProject={selected !== null}
+        models={models}
+        modelPick={modelPick}
+        onPickModel={onPickModel}
+        onStartChat={onStartChat}
+      />
+    </HeroRoot>
+  )
+}
+
+/** What the screen should narrate about the target Workspace's agent, if anything. */
+function connectNoteFor(connect: ConnectState):
+  | { kind: 'warming' }
+  | { kind: 'error'; message: string }
+  | { kind: 'needs-sign-in'; message: string }
+  | null {
+  switch (connect.status) {
+    case 'connecting':
+    case 'idle':
+      return { kind: 'warming' }
+    case 'error':
+      return { kind: 'error', message: connect.message }
+    case 'not-signed-in':
+      return {
+        kind: 'needs-sign-in',
+        message: 'Mistral Vibe needs to sign in before this project can start a session.',
+      }
+    default:
+      return null
+  }
+}
+
+/**
+ * The session-host chip: WHERE the agent runs. This phase ships exactly one host —
+ * Local, the agent spawned on this machine — presented as the reference's
+ * `"local session"` placement chip and backed by the same Menu primitive the rest
+ * of the app uses (aria "Select session host", per the reference's
+ * `host_selector.aria_label`). SSH hosts join this menu in phase 2.
+ */
+function HostChip(): JSX.Element {
+  return (
+    <Menu>
+      <MenuTrigger
+        render={
+          <button
+            type="button"
+            aria-label="Select session host"
+            title="Select session host"
+            className={chipInHeadlineClass}
+          />
+        }
+      >
+        <Monitor className="size-4 shrink-0" aria-hidden />
+        <span>{LOCAL_HOST_LABEL}</span>
+      </MenuTrigger>
+      <MenuContent align="start">
+        <MenuRadioGroup value="local" onValueChange={() => undefined}>
+          <MenuRadioItem value="local">Local</MenuRadioItem>
+        </MenuRadioGroup>
+      </MenuContent>
+    </Menu>
+  )
+}
+
+/**
+ * The project chip: WHICH folder the session runs in. A pill naming the project
+ * with its own × (the reference's removable project chip); clicking (not the ×)
+ * re-opens the picker — the recents list with the current one checked, plus
+ * "Open project…" for a folder that isn't a Workspace yet.
+ */
+function ProjectChip({
+  name,
+  onClear,
+  onPick,
+  workspaces,
+  selectedWorkspaceId,
+  onOpenProject,
+  opening,
+}: {
+  name: string
+  onClear: () => void
+  onPick: (workspaceId: string) => void
+  workspaces: ListMetadataResult
+  selectedWorkspaceId: string | null
+  onOpenProject: () => void
+  opening: boolean
+}): JSX.Element {
+  return (
+    <span className={cn(chipInHeadlineClass, 'group/chip')}>
+      <Menu>
+        <MenuTrigger
+          render={
+            <button
+              type="button"
+              aria-label="Select project"
+              title="Select project"
+              className="flex min-w-0 items-center gap-1.5"
+            />
+          }
+        >
+          <Folder className="size-4 shrink-0" aria-hidden />
+          <span className="truncate">{name}</span>
+        </MenuTrigger>
+        <MenuContent align="start" className="max-h-[320px] overflow-y-auto">
+          <MenuRadioGroup value={selectedWorkspaceId ?? ''} onValueChange={(id) => onPick(String(id))}>
+            {workspaces.map((workspace) => (
+              <MenuRadioItem key={workspace.id} value={workspace.id}>
+                <span className="block max-w-[220px] truncate">{workspace.displayName}</span>
+              </MenuRadioItem>
+            ))}
+          </MenuRadioGroup>
+          <MenuItem onClick={onOpenProject} disabled={opening}>
+            <span className="flex items-center gap-1.5">
+              <Plus className="size-3.5" aria-hidden />
+              {opening ? 'Opening…' : 'Open project…'}
+            </span>
+          </MenuItem>
+        </MenuContent>
+      </Menu>
+      <button
+        type="button"
+        aria-label={`Clear ${name}`}
+        title={`Clear ${name}`}
+        className="rounded-sm p-0.5 text-muted-foreground opacity-0 transition-opacity group-hover/chip:opacity-100 focus-visible:opacity-100 hover:text-foreground"
+        onClick={onClear}
+      >
+        <X className="size-3.5" aria-hidden />
+      </button>
+    </span>
+  )
+}
+
+/**
+ * The hero composer (moved from EmptyState's idle hero): a glisse Glass card with
+ * an auto-growing textarea and the model dropdown + send in its bottom row — the
+ * reference's composer minus its hint line (the reference shows none, and the old
+ * `⏎ starts a live thread…` note is gone). Enter sends (IME-guarded), Shift+Enter
+ * breaks the line; the send stays disabled until there is BOTH a project and text.
+ */
+function HeroComposer({
+  hasProject,
+  models,
+  modelPick,
+  onPickModel,
+  onStartChat,
+}: {
+  hasProject: boolean
+  models: ThreadModels | null
+  modelPick: string | null
+  onPickModel: (modelId: string) => void
+  onStartChat: (text: string) => void
+}): JSX.Element {
+  const [text, setText] = useState('')
+  const taRef = useRef<HTMLTextAreaElement>(null)
+
+  // Auto-grow with the text, capped before it crowds the hero.
+  useEffect(() => {
+    const el = taRef.current
+    if (!el) return
+    el.style.height = 'auto'
+    el.style.height = `${Math.min(el.scrollHeight, 180)}px`
+  }, [text])
+
+  function submit(): void {
+    const trimmed = text.trim()
+    if (!trimmed || !hasProject) return
+    setText('')
+    onStartChat(trimmed)
+  }
+
+  function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>): void {
+    if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+      event.preventDefault()
+      submit()
+    }
+  }
+
+  // The dropdown reads the Workspace's STANDING pick as its current (the pick the
+  // first prompt carries into the minted session); without a warm agent yet there
+  // are no advertised models to list, so the chip stays hidden until warm.
+  const standingModels = models
+    ? { ...models, currentModelId: modelPick ?? models.currentModelId }
+    : null
+
+  return (
+    <Glass
+      variant="regular"
+      className="liquid-composer flex flex-col gap-2.5 p-3.5"
+      style={{ borderRadius: 'calc(var(--bv-v2-r-lg, 10px) + 6px)' }}
+    >
+      <textarea
+        ref={taRef}
+        autoFocus
+        aria-label="Start a new chat"
+        rows={2}
+        value={text}
+        onChange={(event) => setText(event.target.value)}
+        onKeyDown={onKeyDown}
+        placeholder={hasProject ? 'What do you want to build?' : 'Pick a project to start a session'}
+        className="max-h-[180px] w-full resize-none border-0 bg-transparent px-1.5 py-0.5 text-[15px] leading-6 text-foreground outline-none placeholder:text-muted-foreground"
+      />
+      <div className="flex min-w-0 items-center justify-between gap-3">
+        <div className="flex min-w-0 items-center gap-1">
+          {standingModels && (
+            <ModelDropdown models={standingModels} disabled={false} onSelect={onPickModel} />
+          )}
+        </div>
+        <GlassButton
+          variant="filled"
+          icon={<ArrowUp className="size-4" aria-hidden />}
+          aria-label="Send message"
+          disabled={!text.trim() || !hasProject}
+          onClick={submit}
+          className={text.trim() && hasProject ? undefined : 'opacity-35'}
+        />
+      </div>
+    </Glass>
+  )
+}
+
+/**
+ * The hero's outer shell: the aurora the glass sits over (glisse bends what is
+ * behind it, so the hero paints something worth bending — the palette's own
+ * key-light spectrum), and the left-aligned column the reference welcome screen
+ * uses, slightly above optical center. The `data-session-stage` handle scopes e2e
+ * assertions to THIS screen — the ACP preload keeps a connected Workspace's
+ * composer mounted (hidden) behind the stage, and its Send button must not
+ * collide with the stage's own.
+ */
+export function HeroRoot({ children }: { children: React.ReactNode }): JSX.Element {
+  return (
+    <div className="relative h-full" data-session-stage="">
+      <div
+        aria-hidden
+        data-glisse-backdrop=""
+        className="liquid-aurora pointer-events-none absolute inset-0"
+      />
+      <div className="relative ml-[clamp(40px,12%,200px)] flex h-full w-[min(720px,62%)] flex-col justify-center gap-6 pb-[6vh]">
+        {children}
+      </div>
+    </div>
+  )
+}
+
+/** The liquid-glass Mistral mark, hero-sized. */
+export function HeroMark(): JSX.Element {
+  return <Logo size={104} />
+}
+
+/** The shared chip look for the headline's inline controls (host + project). */
+const chipInHeadlineClass =
+  'inline-flex items-center gap-1.5 rounded-lg border border-border bg-secondary/80 px-3 py-1.5 ' +
+  'text-[15px] font-medium text-secondary-foreground align-middle transition-colors ' +
+  'hover:bg-secondary focus-visible:outline-2 focus-visible:outline-offset-2'
