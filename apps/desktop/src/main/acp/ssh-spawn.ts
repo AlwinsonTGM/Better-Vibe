@@ -119,6 +119,21 @@ export function shellQuote(value: string): string {
 }
 
 /**
+ * Wrap a ONE-SHOT remote command for a host whose agent does not live in the
+ * alias's own shell (docs/specs/session-stage.md, phase 2 — the proot case). With
+ * `shellCommand` set, every one-shot (the probe, the fs/* answerers) runs as
+ * `<shellCommand> '<command>'` — the same filesystem the agent reads and writes,
+ * so a `/root/…` path resolves the way the agent means it. Without one, the command
+ * runs directly in the alias's shell, which IS the agent's environment on a plain
+ * host. The inner command is quoted as one word: the shell prefix sees exactly one
+ * argument, never a re-parsed command line.
+ */
+export function wrapOneShotCommand(host: SshHostRecord, command: string): string {
+  const shellCommand = host.shellCommand?.trim()
+  return shellCommand ? `${shellCommand} ${shellQuote(command)}` : command
+}
+
+/**
  * Validate the remote directory before it is composed into a remote shell line.
  * Refuses an empty dir and any `'` — see the file doc: mis-quoting a project path is
  * the one failure that could run a different command than the user asked for.
@@ -150,6 +165,7 @@ export const DEFAULT_LAUNCH_COMMAND = 'exec vibe-acp'
 export function composeRemoteCommand(input: {
   remoteDir: string
   launchCommand?: string
+  shellCommand?: string
   env?: Record<string, string>
 }): string {
   const remoteDir = normalizeRemoteDir(input.remoteDir)
@@ -157,7 +173,14 @@ export function composeRemoteCommand(input: {
   const exports = Object.entries(input.env ?? {})
     .map(([key, value]) => `export ${key}=${shellQuote(value)}; `)
     .join('')
-  return `${exports}cd ${remoteDirExpression(remoteDir)} && ${launch}`
+  const plain = `${exports}cd ${remoteDirExpression(remoteDir)} && ${launch}`
+  // A shellCommand host runs the WHOLE session line inside the environment that
+  // shellCommand opens — the `cd` included. This was found against the real proot
+  // device: composing `cd '/root' && proot-distro login …` in the OUTER shell fails
+  // (the outer side has no /root), and exporting env there would never reach the
+  // agent either. So the plain composition becomes ONE quoted argument.
+  const shellCommand = input.shellCommand?.trim()
+  return shellCommand ? `${shellCommand} ${shellQuote(plain)}` : plain
 }
 
 /**
@@ -222,6 +245,7 @@ export function createSshSpawn(host: SshHostRecord, options: SshSpawnOptions): S
     const remoteCommand = composeRemoteCommand({
       remoteDir: options.cwd,
       launchCommand: host.launchCommand,
+      shellCommand: host.shellCommand,
       env: host.env,
     })
     return spawnFn('ssh', sshArgs(host, remoteCommand), {
@@ -258,11 +282,12 @@ const NOT_FOUND_MESSAGE =
  * BatchMode — it fails) or hang until ConnectTimeout, and paying that while the user
  * is merely browsing the menu would be rude.
  *
- * Known limitation, documented rather than guessed at: the probe runs against the
- * PLAIN alias, so on a host whose `vibe-acp` lives inside `proot-distro` it can
- * report "not found" even though a session works (the session goes through the host's
- * `launchCommand`, which re-enters the distribution). The message says so instead of
- * claiming the host is broken.
+ * Known limitation, documented rather than guessed at: WITHOUT a `shellCommand`,
+ * the probe runs against the PLAIN alias, so on a host whose `vibe-acp` lives inside
+ * `proot-distro` it can report "not found" even though a session works (the session
+ * goes through the host's `launchCommand`, which re-enters the distribution). WITH a
+ * `shellCommand` the probe runs inside that same environment and answers for real.
+ * The not-found message says so instead of claiming the host is broken.
  */
 export async function probeHost(
   host: SshHostRecord,
@@ -270,7 +295,9 @@ export async function probeHost(
 ): Promise<HostProbeResult> {
   const exec = deps.exec ?? defaultSshExec
   try {
-    const result = await exec('ssh', sshArgs(host, PROBE_COMMAND), { env: deps.env })
+    const result = await exec('ssh', sshArgs(host, wrapOneShotCommand(host, PROBE_COMMAND)), {
+      env: deps.env,
+    })
     if (result.code === 0) {
       const version = result.stdout
         .split('\n')

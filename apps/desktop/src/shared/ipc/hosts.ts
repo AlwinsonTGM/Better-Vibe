@@ -49,8 +49,24 @@ export interface SshHostRecord {
    * The remote command that starts ACP, run inside `cd '<remoteDir>'`. Defaults to
    * `exec vibe-acp`; a proot host needs
    * `proot-distro login ubuntu -- bash -c 'cd . && exec vibe-acp'`-shaped wrapper.
+   *
+   * WITH a {@link SshHostRecord.shellCommand}, this is the command that starts ACP
+   * INSIDE the environment that opens — the plain `exec vibe-acp` default is already
+   * right there; do not also wrap it in the launcher.
    */
   launchCommand?: string
+  /**
+   * A prefix that runs ONE quoted command inside the agent's own environment —
+   * for the hosts whose agent does not live in the alias's default shell. The
+   * proot case again: `proot-distro login ubuntu -- bash -c`. EVERYTHING the app
+   * runs on such a host goes through it — the session line (`export`s, the
+   * `cd`, the launch), the probe, and the `fs/*` answerers — composed as
+   * `<shellCommand> '<command>'`, so the agent's paths (`/root/…`) resolve in
+   * the filesystem the agent itself uses. Optional: a plain host leaves it unset
+   * and everything runs directly in the alias's shell, which IS the agent's
+   * environment there.
+   */
+  shellCommand?: string
   /** Environment entries exported into the remote shell before the launch. */
   env?: Record<string, string>
   /** Epoch-ms the host was added — the list's stable ordering key. */

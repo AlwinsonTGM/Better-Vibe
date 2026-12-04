@@ -100,6 +100,23 @@ describe('composeRemoteCommand', () => {
     )
   })
 
+  it('runs the whole session line inside a shell command when one is set (the proot cd)', () => {
+    // Found against the real device: composing `cd '/root' && proot-distro login …` in
+    // the OUTER shell fails — the outer side has no /root, so the `&&` never reaches
+    // the launch. With a shell command, exports + cd + launch become ONE quoted
+    // argument inside the environment that actually owns those paths.
+    const composed = composeRemoteCommand({
+      remoteDir: '/root',
+      shellCommand: 'proot-distro login ubuntu -- bash -c',
+      env: { MISTRAL_API_KEY: 'k1' },
+    })
+    expect(composed).toBe(
+      `proot-distro login ubuntu -- bash -c ${shellQuote(
+        "export MISTRAL_API_KEY='k1'; cd '/root' && exec vibe-acp",
+      )}`,
+    )
+  })
+
   it('falls back to the default for a blank launch command', () => {
     expect(composeRemoteCommand({ remoteDir: '~/w', launchCommand: '   ' })).toBe(
       `cd "$HOME"/'w' && exec vibe-acp`,
@@ -178,6 +195,19 @@ describe('probeHost', () => {
     expect(calls[0][0]).toBe('ssh')
     expect(calls[0].at(-1)).toBe('command -v vibe-acp >/dev/null 2>&1 && vibe-acp --version')
     expect(calls[0]).toContain('termux')
+  })
+
+  it('wraps the probe in the host shell command when one is set', async () => {
+    const prootHost = { ...HOST, shellCommand: 'proot-distro login ubuntu -- bash -c' }
+    const { exec, calls } = fakeExec({ code: 0, stdout: 'vibe-acp 3.2.1', stderr: '' })
+    expect(await probeHost(prootHost, { exec })).toEqual({
+      ok: true,
+      vibeAcpVersion: 'vibe-acp 3.2.1',
+      error: null,
+    })
+    expect(calls[0].at(-1)).toBe(
+      `proot-distro login ubuntu -- bash -c ${shellQuote('command -v vibe-acp >/dev/null 2>&1 && vibe-acp --version')}`,
+    )
   })
 
   it('reports the stderr tail when ssh itself fails', async () => {

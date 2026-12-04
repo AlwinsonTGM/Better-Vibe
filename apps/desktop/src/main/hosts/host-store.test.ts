@@ -86,6 +86,15 @@ describe('normalizeHostInput', () => {
     ).toMatchObject({ launchCommand: "proot-distro login ubuntu -- bash -c 'cd . && exec vibe-acp'" })
   })
 
+  it('keeps a shell command that is present, and refuses a leading dash', () => {
+    expect(
+      normalizeHostInput({ ...INPUT, shellCommand: ' proot-distro login ubuntu -- bash -c ' }),
+    ).toMatchObject({ shellCommand: 'proot-distro login ubuntu -- bash -c' })
+    // The composed one-shot line STARTS with this value, so a leading dash is the
+    // same option-injection shape the alias refuses.
+    expect(() => normalizeHostInput({ ...INPUT, shellCommand: ' -n x' })).toThrow(/cannot start with/)
+  })
+
   it('refuses a blank label or alias', () => {
     expect(() => normalizeHostInput({ label: ' ', sshAlias: 'termux' })).toThrow(/label/)
     expect(() => normalizeHostInput({ label: 'Termux', sshAlias: ' ' })).toThrow(/alias/)

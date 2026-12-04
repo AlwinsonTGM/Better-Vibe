@@ -1,6 +1,6 @@
 import type { ReadTextFn } from './fs-read'
 import type { WriteTextFn } from './fs-write'
-import { shellQuote, sshArgs, type SshExecFn } from './ssh-spawn'
+import { shellQuote, sshArgs, wrapOneShotCommand, type SshExecFn } from './ssh-spawn'
 import type { SshHostRecord } from '../../shared/ipc'
 
 /**
@@ -31,6 +31,12 @@ import type { SshHostRecord } from '../../shared/ipc'
  * and resolving them against local paths would reject every legitimate write. So the
  * remote path is taken as given (it is the agent's own project path, and the user
  * approved the tool call that produced it) and quoted for the remote shell instead.
+ *
+ * ENVIRONMENT, via the host's optional `shellCommand` (see ssh-spawn's
+ * {@link wrapOneShotCommand}): the agent may live in an environment the alias's own
+ * shell does not show (the proot case), and its paths only MEAN something there — so
+ * a host that declares one gets every read/write wrapped in it, landing the answerer
+ * on the same filesystem the agent reads and writes.
  */
 
 /** base64 the path and stream it out unbounded in line width (`-w0`, GNU coreutils). */
@@ -69,7 +75,9 @@ export interface SshFileAccessDeps {
  */
 export function createSshReadTextFile(host: SshHostRecord, deps: SshFileAccessDeps): ReadTextFn {
   return async (path: string) => {
-    const result = await deps.exec('ssh', sshArgs(host, readCommand(path)), { env: deps.env })
+    const result = await deps.exec('ssh', sshArgs(host, wrapOneShotCommand(host, readCommand(path))), {
+      env: deps.env,
+    })
     if (result.code !== 0) throw new Error(`could not read ${path} on ${host.label}: ${failureMessage(result)}`)
     // Tolerate a base64 that wrapped despite `-w0` (a host whose base64 predates the
     // flag): every base64 alphabet is whitespace-free, so stripping it is lossless.
@@ -93,7 +101,11 @@ export function createSshReadTextFile(host: SshHostRecord, deps: SshFileAccessDe
 export function createSshWriteTextFile(host: SshHostRecord, deps: SshFileAccessDeps): WriteTextFn {
   return async (path: string, content: string) => {
     const base64 = Buffer.from(content, 'utf8').toString('base64')
-    const result = await deps.exec('ssh', sshArgs(host, writeCommand(path, base64)), { env: deps.env })
+    const result = await deps.exec(
+      'ssh',
+      sshArgs(host, wrapOneShotCommand(host, writeCommand(path, base64))),
+      { env: deps.env },
+    )
     if (result.code !== 0) throw new Error(`could not write ${path} on ${host.label}: ${failureMessage(result)}`)
   }
 }

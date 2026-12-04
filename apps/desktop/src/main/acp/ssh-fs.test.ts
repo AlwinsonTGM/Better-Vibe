@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { SshHostRecord } from '../../shared/ipc'
 import { createSshReadTextFile, createSshWriteTextFile } from './ssh-fs'
-import type { SshExecFn } from './ssh-spawn'
+import { shellQuote, type SshExecFn } from './ssh-spawn'
 
 /**
  * The remote `fs/*` answerers (docs/specs/session-stage.md, phase 2). The fake exec is
@@ -43,6 +43,26 @@ describe('createSshReadTextFile', () => {
     // A remote path is NEVER resolved against local paths (see ssh-fs.ts) — it travels
     // verbatim, quoted for the remote shell.
     expect(commands[0]).toBe("base64 -w0 '/home/u/proj/a.ts'")
+  })
+
+  it('wraps the read in the host shell command when one is set (the proot case)', async () => {
+    const prootHost: SshHostRecord = {
+      ...HOST,
+      launchCommand: "proot-distro login ubuntu -- bash -c 'cd . && exec vibe-acp'",
+      shellCommand: 'proot-distro login ubuntu -- bash -c',
+    }
+    const { exec, commands } = fakeExec({
+      code: 0,
+      stdout: Buffer.from('hello\n', 'utf8').toString('base64'),
+      stderr: '',
+    })
+    const read = createSshReadTextFile(prootHost, { exec })
+    await read('/root/a.ts')
+    // The wrap is prefix + ONE quoted word (ssh-spawn's wrapOneShotCommand): the
+    // agent's /root only exists INSIDE the distribution, so the read must land in
+    // the same environment the agent reads and writes.
+    const inner = `base64 -w0 ${shellQuote('/root/a.ts')}`
+    expect(commands[0]).toBe(`proot-distro login ubuntu -- bash -c ${shellQuote(inner)}`)
   })
 
   it('tolerates a wrapped base64 (a host whose base64 ignores -w0)', async () => {

@@ -124,11 +124,19 @@ export function normalizeHostInput(input: SshHostInput): SshHostInput {
   }
 
   const launchCommand = input.launchCommand?.trim()
+  const shellCommand = input.shellCommand?.trim()
+  // Same leading-`-` refusal as the alias: the composed one-shot line starts with
+  // this value, and ssh hands the WHOLE line to the remote shell — a leading dash
+  // there can only ever be a mistake (or worse, an option-looking injection).
+  if (shellCommand?.startsWith('-')) {
+    throw new Error('A shell command cannot start with `-`.')
+  }
   const env = normalizeEnv(input.env)
   return {
     label,
     sshAlias,
     ...(launchCommand ? { launchCommand } : {}),
+    ...(shellCommand ? { shellCommand } : {}),
     ...(env ? { env } : {}),
   }
 }

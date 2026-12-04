@@ -283,12 +283,18 @@ function RemoteDirChip(): JSX.Element {
 
 /**
  * The add-SSH-host form (phase 2): label, ssh alias, optional launch command, optional
- * `KEY=VALUE` env lines, and an explicit "Test connection".
+ * shell command, optional `KEY=VALUE` env lines, and an explicit "Test connection".
  *
  * Every field earns its place by a real device:
  *  - `sshAlias` — an `~/.ssh/config` alias, so user/port/key stay in the file that owns them.
  *  - `launchCommand` — the proot case (`proot-distro login ubuntu -- bash -c '…'`), where the
- *    `vibe-acp` a session runs is not the one on the plain PATH.
+ *    `vibe-acp` a session runs is not the one on the plain PATH. When a `shellCommand` is
+ *    also set, this is the INNER launch inside that environment — the plain default
+ *    (`exec vibe-acp`) is already right.
+ *  - `shellCommand` — the SAME proot case for everything the app runs on the host: the
+ *    session line (exports, cd, launch), the probe, and file read/write all compose as
+ *    `<shellCommand> '<command>'`, so the agent's paths (`/root/…`) resolve in the
+ *    filesystem the agent uses. Without it they run in the outer shell.
  *  - `env` — hosts with no keyring, where the API key has to be exported into the remote shell.
  *
  * The probe is EXPLICIT (a button, never on submit or on select): a wrong alias costs a
@@ -300,6 +306,7 @@ function AddHostForm({ onClose }: { onClose: () => void }): JSX.Element {
   const [label, setLabel] = useState('')
   const [sshAlias, setSshAlias] = useState('')
   const [launchCommand, setLaunchCommand] = useState('')
+  const [shellCommand, setShellCommand] = useState('')
   const [envText, setEnvText] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -316,6 +323,7 @@ function AddHostForm({ onClose }: { onClose: () => void }): JSX.Element {
         label,
         sshAlias,
         ...(launchCommand.trim() ? { launchCommand: launchCommand.trim() } : {}),
+        ...(shellCommand.trim() ? { shellCommand: shellCommand.trim() } : {}),
         ...(env ? { env } : {}),
       })
       setSaved({ id: host.id, label: host.label })
@@ -361,6 +369,17 @@ function AddHostForm({ onClose }: { onClose: () => void }): JSX.Element {
             value={launchCommand}
             onChange={(event) => setLaunchCommand(event.target.value)}
             placeholder="proot-distro login ubuntu -- bash -c 'cd . && exec vibe-acp'"
+            spellCheck={false}
+            className={cn(hostInputClass, 'font-mono')}
+          />
+        </HostField>
+      </div>
+      <div className="mt-2">
+        <HostField label="Shell command (optional — opens the agent's environment; set for proot hosts, e.g. `proot-distro login ubuntu -- bash -c`)">
+          <input
+            value={shellCommand}
+            onChange={(event) => setShellCommand(event.target.value)}
+            placeholder="proot-distro login ubuntu -- bash -c"
             spellCheck={false}
             className={cn(hostInputClass, 'font-mono')}
           />

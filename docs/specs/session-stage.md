@@ -1,6 +1,8 @@
 # The session stage — new-session screen, session hosts, remote control
 
-Status: **phase 1 landed (screen + New chat route + ACP preload); phase 2 (SSH hosts) next** · Branch: `feature/prism-v2`
+Status: **phases 1–3 landed (session stage + New chat route + ACP preload; SSH
+session hosts incl. the Termux proot device; remote-control server + settings
+card)** · Branch: `feature/prism-v2`
 Evidence base: the official Vibe Desktop 1.8.0 install (`le-chat-desktop`), extracted and
 read (shipped i18n tables + `docs/`), plus REA CLI analysis of the extracted tree —
 see "Adopted from the official app" below.
@@ -35,12 +37,17 @@ see "Adopted from the official app" below.
   ("local session" / "cloud session" / "worktree session"), the project chip carries
   its own ×.
 - Host selector: `host_selector` — aria "Select session host"; official hosts are
-  Local / Worktree / Cloud. SSH is **ours** — the official app has no SSH host yet.
+  Local / Worktree / Cloud. SSH is **ours** — the official app has no SSH host yet
+  (confirmed against its 1.8.0 backlog and docs; no `ssh` surface anywhere in the
+  shipped strings).
 - Project selector: `select_project` — "Select project"; clearing the chip surfaces
   `required_to_start_session` ("Select or create a project to start a session.").
 - Model selector: `model_selector` — aria "Select model", grouped Default / Models /
   Preview. We reuse our existing `ModelDropdown` against the Workspace's pick store.
 - The official composer shows **no** hint line under the card. Ours is deleted.
+- Official 1.8.0 features NOT yet adopted (candidate follow-ups): scheduled loops,
+  the unified New tab panel (`Cmd/Ctrl+T`), session forking, the files-panel audio
+  player, "Paste in terminal".
 
 ## Phase 1 scope (this change)
 
