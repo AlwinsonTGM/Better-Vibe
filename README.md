@@ -11,8 +11,9 @@ install and sign into yourself.
 
 A **thin orchestrator**. It spawns and supervises the locally installed `vibe-acp` (Agent Client
 Protocol — JSON-RPC 2.0 over stdio), sends prompts, renders the streamed output, serves the agent's
-file I/O and answers its permission requests. The model loop, tool selection and code intelligence
-stay in Vibe: this app has no language server and no embedded model.
+file I/O and answers its permission requests — locally, or on a configured `ssh` host, in which
+case the transport and the file I/O simply cross the wire. The model loop, tool selection and code
+intelligence stay in Vibe: this app has no language server and no embedded model.
 
 ```text
 you ──▶ Better-Vibe (Electron + React) ──ACP over stdio──▶ vibe-acp ──▶ Mistral's Vibe backend
@@ -24,10 +25,11 @@ Every still is the built app, captured by
 [`apps/desktop/e2e/readme-capture.spec.ts`](apps/desktop/e2e/readme-capture.spec.ts) against the
 scripted test agent — not a mock-up. Captions describe what the frame contains.
 
-![The new-chat hero in liquid glass](docs/screenshots/00-new-chat-hero.png)
-*The new-chat hero (1.1.0): the Mistral mark in liquid glass over the palette's own aurora, a
-time-of-day greeting, and a composer that starts the chat right away — type and press ⏎, no thread
-needed.*
+![The session stage in liquid glass](docs/screenshots/00-new-chat-hero.png)
+*The session stage (1.3.0): the cold open IS the new-session screen — the Mistral mark in
+liquid glass over the palette's own aurora, the greeting line with its live host and project
+chips ("…let's start a [local session] in [project] ×"), and a composer with the model
+dropdown. The agent pre-warms behind it; no thread exists until the first prompt.*
 
 ![Obsidian Dark — a full turn](docs/screenshots/01-hero-obsidian-dark.png)
 *Obsidian Dark, the flagship quadrant: one turn, the streamed reply, and the composer's mode, model
@@ -64,6 +66,19 @@ Re-capture them with `bun run build && bunx playwright test readme-capture` in `
 
 ## What shipped
 
+- **The session stage (1.3.0)** — New chat lands on the official-style new-session screen: the
+  greeting line with live chips (*"Evening, let's start a [local session] in [project] ×"*), a
+  model dropdown bound to the project's standing pick, and none of the old hint text. A thread
+  only exists once the first prompt is sent, and the agent pre-warms at launch so it never makes
+  you wait.
+- **SSH session hosts (1.3.0)** — the host chip's menu admits `ssh` hosts from your
+  `~/.ssh/config`: the agent runs ON the other machine, over the same ACP transport, with file
+  I/O answered remotely. A host whose agent lives inside a container (`proot`-style) declares a
+  shell command and everything — session, probe, file I/O — runs inside it. Verified against a
+  real Termux/Ubuntu phone.
+- **Remote control (1.3.0)** — Settings → Remote control serves a phone-shaped web page over
+  the LAN or your tailnet: session status, live transcripts, and sending prompts from the
+  couch. Token-authenticated, off by default, bound only while enabled.
 - **Liquid glass everywhere** — the 1.1.0 pass turns the interface into Apple-style Liquid Glass
   ([glisse](https://github.com/0kzh/glisse), MIT): a new-chat hero with the Mistral mark in glass
   over a palette-aware aurora, a composer there that starts chatting immediately, and glass buttons,

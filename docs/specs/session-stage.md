@@ -61,23 +61,64 @@ see "Adopted from the official app" below.
   branch delegates here; its needs-install / no-workspaces branches are unchanged.
 - `hero-headline` is folded into the new screen's greeting line (greeting + chips).
 
-## Phase 2 scope (SSH hosts)
+## Phase 2 scope (SSH hosts) — landed
 
-- `shared/ipc`: host CRUD (`hosts:list/add/remove`), host probe (`ssh <host> …`), and a
-  `sessionHost` field on `startThread` — a Workspace opened on a host keys as
-  `ssh://<hostId>/<remoteDir>`.
-- `main/acp/ssh-spawn.ts`: an ssh-backed `SpawnFn` + remote `fs` read/write answerers
-  (base64-over-exec), remote `--version` probe for the host's setup panel.
-- Renderer: host menu entries in the session-host chip + a host setup card (the exact
-  Termux commands: `pkg install python`, `pip install mistral-vibe`, `vibe` to sign in).
+- `shared/ipc/hosts.ts`: the host domain (records + `hosts:list/add/remove/probe`
+  channels) + `sessionHost` on `startThread`; `shared/ssh-workspace.ts` mints and
+  parses the synthetic `ssh://<hostId><remoteDir>` Workspace key (the key IS the
+  record — no second column to disagree).
+- `main/hosts/host-store.ts`: `hosts.json` in userData, injectable fs/clock/id,
+  env + alias validation, add/remove persist-or-roll-back, upsert-by-alias.
+- `main/acp/ssh-spawn.ts` + `ssh-fs.ts`: an ssh-backed `SpawnFn` (BatchMode,
+  ConnectTimeout=15, `-T`) and the remote `fs/read_text_file` /
+  `fs/write_text_file` answerers (base64 both ways, non-UTF-8 refused); remote
+  warm-up bound is 120 s (`primaryOpenTimeoutFor`) — measured against the real
+  device (a proot/Ubuntu phone answers `initialize` in ~48 s cold).
+- **`shellCommand`** (found live): a host whose agent does not live in the alias's
+  own shell — the proot/Ubuntu phone — declares a prefix that runs ONE quoted
+  command inside the agent's environment (`proot-distro login ubuntu -- bash -c`),
+  and EVERYTHING the app runs on that host composes through it: the session line
+  (env exports, `cd`, launch), the probe, and the fs answerers. Without it the
+  session's `cd '/root'` lands in the outer shell where `/root` does not exist.
+- Renderer: the host chip lists hosts (radio) + an inline add-host form (label,
+  alias, launch, shell command, env lines, explicit Test connection); an ssh host
+  swaps the project chip for a REMOTE-DIR chip; `ssh://` Workspaces show a terminal
+  icon in recents; `firstRunState` admits a remote-only install.
 
-## Phase 3 scope (remote control)
+## Phase 3 scope (remote control) — landed
 
-- `main/remote-control/`: HTTP + WebSocket server bound to all interfaces with a
-  per-install random token (QR in Settings), serving a static mobile page.
-- v1 surface: session list + status, live transcript stream, send-a-turn.
+- `main/remote-control/`: `node:http` on `0.0.0.0:8321`, bound ONLY while enabled
+  (default off). `GET /` serves the single-file mobile page (inlined at build);
+  `/status` + `/transcript?threadId=` take Bearer or `?token=`; `/ws` authenticates
+  BEFORE the upgrade, seeds a hello, pushes status + teed transcript entries, and
+  accepts `{type:'send'}` routed through the app's own `runPromptTurn` (send is
+  live v1; a cold remote Workspace refuses with a readable seam note).
+- Token: 32 random bytes per install, persisted in `userData/remote-control.json`,
+  constant-time compared, never logged.
+- Settings: a "Remote control" card — on/off, each LAN + Tailscale URL tagged,
+  token with copy, one warning line. Reaches the app over Wi-Fi or the tailnet.
 
 ## Out of scope
 
 - Worktree/Cloud hosts (official has them; we don't adopt yet).
 - Any file-browsing side panel for remote hosts (chat + agent edits only, v1).
+- QR for the remote-control token (a copyable URL + token ships instead).
+
+## The bring-up this wave was verified against
+
+The user's old Android phone runs Termux (sshd on `termux` → 192.168.18.240:8024).
+Bring-up, done once by hand: `pkg install proot-distro`, `proot-distro install
+ubuntu`, and inside the distribution `pip3 install --break-system-packages
+--ignore-installed mistral-vibe` (the `--ignore-installed` is load-bearing — apt's
+`packaging` has no RECORD and pip refuses to upgrade it). `vibe`/`vibe-acp` 3.2.1
+answer from `/usr/local/bin` inside the distribution; the host record is:
+
+```
+label:         Termux
+sshAlias:      termux
+shellCommand:  proot-distro login ubuntu -- bash -c
+```
+
+(the launch stays the default `exec vibe-acp` — it runs INSIDE the shell command).
+The device is not yet signed in to a Mistral account; the app's existing
+browser-auth surface handles that on first connect (Sign in → URL → open).

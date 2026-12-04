@@ -27,7 +27,24 @@ let loaded = false
 let request: Promise<void> | null = null
 const listeners = new Set<() => void>()
 
+/**
+ * The CACHED snapshot `useSyncExternalStore` hands back. A `getSnapshot` that builds
+ * its object inline returns a NEW reference on every call, and React re-renders
+ * forever (it compares snapshots with `Object.is` — this was found as minified
+ * React error #185 blanking the whole renderer). One object, rebuilt ONLY in
+ * {@link emit} — i.e. when something actually changed.
+ */
+export interface SessionHostsState {
+  hosts: SshHostRecord[]
+  selection: SessionHostSelection
+  remoteDir: string
+  loaded: boolean
+}
+
+let snapshot: SessionHostsState = { hosts, selection, remoteDir, loaded }
+
 function emit(): void {
+  snapshot = { hosts, selection, remoteDir, loaded }
   for (const listener of listeners) listener()
 }
 
@@ -61,22 +78,12 @@ export function loadHosts(): Promise<void> {
   return request
 }
 
-export function getHostsState(): {
-  hosts: SshHostRecord[]
-  selection: SessionHostSelection
-  remoteDir: string
-  loaded: boolean
-} {
-  return { hosts, selection, remoteDir, loaded }
+export function getHostsState(): SessionHostsState {
+  return snapshot
 }
 
 /** The store as a hook — one object, so a component re-renders on any change. */
-export function useSessionHosts(): {
-  hosts: SshHostRecord[]
-  selection: SessionHostSelection
-  remoteDir: string
-  loaded: boolean
-} {
+export function useSessionHosts(): SessionHostsState {
   return useSyncExternalStore(subscribe, getHostsState)
 }
 
@@ -130,6 +137,7 @@ export function resetSessionHostsForTest(): void {
   loaded = false
   request = null
   listeners.clear()
+  snapshot = { hosts, selection, remoteDir, loaded }
 }
 
 /** A line feed, named so a `split` on it never looks like an escape sequence. */
