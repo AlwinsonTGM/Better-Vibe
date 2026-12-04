@@ -33,6 +33,7 @@ import {
   panesOf,
   workspaceThreadsReducer,
   workspaceThreadStateFor,
+  configFor,
   selectedFor,
   type WorkspaceThreadState,
 } from './connection/workspace-threads'
@@ -292,13 +293,23 @@ export function App(): JSX.Element {
   // The per-Thread agent-controls choreography (#66/#70/#72/#75, ADR-0007): the
   // optimistic-apply/revert/cache idiom + the stale-closure mirror ref live in the hook.
   // A CONFIRMED model pick is also lifted to the per-Workspace store, so it survives a
-  // restart and seeds the next session (v2 residue; workspace-model-pick).
-  const controls = useThreadControls(workspaceThreads, wtDispatch, (workspaceId, modelId) => {
+  // restart and seeds the next session (v2 residue; workspace-model-pick) — the same
+  // lift the session stage's pre-thread pick goes through, which is why it is a named
+  // function and not the hook's inline callback.
+  const controls = useThreadControls(workspaceThreads, wtDispatch, liftWorkspaceModelPick)
+
+  /**
+   * Record a model pick as a Workspace's STANDING intent (localStorage, the same key
+   * identity as the #153 controls cache). Shared by a confirmed in-thread pick and
+   * the session stage's pre-thread pick: the first prompt carries the intent into
+   * main's pending apply, so the minted session starts on the picked model.
+   */
+  function liftWorkspaceModelPick(workspaceId: string, modelId: string): void {
     const dir = recents.find((w) => w.id === workspaceId)?.dir
     if (dir) {
       setWorkspaceModelPick(window.localStorage, workspaceControlsKey(workspaceId, dir), modelId)
     }
-  })
+  }
 
   async function runDetect(): Promise<void> {
     setLoading(true)
@@ -698,16 +709,40 @@ export function App(): JSX.Element {
   }
 
   /**
-   * The sidebar's primary "New chat" — always actionable (no longer greyed out until a
-   * project happens to be connected). Targets the selected project, else the most-recent
-   * one (`recents` is most-recent-first); if there are NO projects yet, opens the project
-   * picker. Reuses `newThreadInWorkspace` (connect-if-needed), so a fresh app can start a
-   * chat in one click.
+   * The sidebar's primary "New chat" — the session stage (docs/specs/session-stage.md).
+   * It ROUTES to the new-session screen rather than minting a draft Thread: the
+   * target Workspace stays pinned (the screen composes its greeting + composer
+   * against it), its agent is warmed on entry, and a Thread only comes into
+   * existence when the first prompt is sent — so clicking New chat any number of
+   * times leaves zero thread rows behind (the old flow minted a draft per click).
+   * With NO projects yet it still opens the project picker.
    */
   function startNewChat(): void {
     const target = nav.selectedWorkspaceId ?? recents[0]?.id ?? null
-    if (target) newThreadInWorkspace(target)
-    else void openProject()
+    if (!target) {
+      void openProject()
+      return
+    }
+    if (nav.selectedWorkspaceId !== target) selectWorkspaceInNavigation(target)
+    navDispatch({ type: 'open-new-session' })
+    ensureWorkspaceConnected(target)
+  }
+
+  /**
+   * Pick the target project from the session stage's project chip: pin it WITHOUT
+   * the restoring select (the screen stays up — the restoring one would reopen the
+   * Workspace's remembered active Thread and leave the screen), warm its agent,
+   * and route a not-signed-in Workspace through the FULL select instead, because
+   * its sign-in panel lives in the conversation view's TransientOutlet.
+   */
+  function pickProjectFromSessionStage(workspaceId: string): void {
+    if (connections[workspaceId]?.status === 'not-signed-in') {
+      selectWorkspace(workspaceId)
+      return
+    }
+    if (nav.selectedWorkspaceId !== workspaceId) selectWorkspaceInNavigation(workspaceId)
+    navDispatch({ type: 'open-new-session' })
+    ensureWorkspaceConnected(workspaceId)
   }
 
   /**
@@ -883,6 +918,32 @@ export function App(): JSX.Element {
   }
 
   /**
+   * Warm a Workspace's agent if it isn't already warm (ACP preload,
+   * docs/specs/session-stage.md): the single gate behind the New chat route and the
+   * launch-time prewarm. `shouldConnect` keeps a warm/connected/sign-in-needed
+   * Workspace untouched, and the synchronous `connectingRef` read collapses a fast
+   * double-fire (the same guard `selectWorkspace` uses).
+   */
+  function ensureWorkspaceConnected(workspaceId: string): void {
+    if (connectingRef.current.has(workspaceId)) return
+    if (!shouldConnect(connections[workspaceId])) return
+    void connectWorkspace(workspaceId)
+  }
+
+  // ACP PRELOAD: at launch (and whenever the default target first becomes known),
+  // spawn + handshake the selected-or-most-recent Workspace's agent so the first
+  // prompt never waits on it — the user should never see "Starting agent…" for
+  // longer than it takes to type. Once per Workspace per app session: a Workspace
+  // the pool later evicts re-warms through the ordinary select path.
+  const prewarmedRef = useRef<Set<string>>(new Set())
+  useEffect(() => {
+    const target = nav.selectedWorkspaceId ?? recents[0]?.id ?? null
+    if (!target || prewarmedRef.current.has(target)) return
+    prewarmedRef.current.add(target)
+    ensureWorkspaceConnected(target)
+  }, [recents, nav.selectedWorkspaceId])
+
+  /**
    * Restart recovery for a stale warm agent: Vibe caches keyring reads
    * PER-PROCESS (acp-capture §8), so a warm agent that started signed-out never
    * sees an out-of-band sign-in (terminal, another process) — its `_auth/status`
@@ -977,8 +1038,6 @@ export function App(): JSX.Element {
   const terminalRevealed =
     activePanel.isOpen &&
     activePanel.surfaces.find((s) => s.id === activePanel.activeSurfaceId)?.kind === 'terminal'
-  // The selected Workspace's display name, for the empty-state hero headline (#113).
-  const selectedWorkspaceName = recents.find((w) => w.id === selectedWs)?.displayName ?? null
 
   // Tell main which agent backs the ON-SCREEN Workspace (TB5 #50) so the pool
   // protects it from idle/cap eviction — the Workspace the user is looking at is
@@ -1009,7 +1068,11 @@ export function App(): JSX.Element {
       const wts = workspaceThreadStateFor(workspaceThreads, selectedWs)
       rows = deriveUnifiedThreads({
         cold,
-        live: liveMetasFor(conn, cold, wts, bots),
+        // The connect-time eager Thread gets a sidebar row ONLY while the user is
+        // actually IN it (the session stage + prewarm keep it around unprompted —
+        // synthesizing its row there would plant a thread nobody created, exactly
+        // what the new-session flow removes). User-minted drafts always show.
+        live: liveMetasFor(conn, cold, wts, bots, nav.selectedThreadId === conn.threadId),
         liveThreadIds: wts?.live ?? new Set([conn.threadId]),
         statuses,
       })
@@ -1302,7 +1365,13 @@ export function App(): JSX.Element {
   // so each NON-connected view re-adds the old p-6 breathing room via a wrapper here;
   // the connected view spends it inside its chat column (ConnectedWorkspace) instead.
   const inSettings = nav.view === 'settings'
-  // The Skills browser (#259): a sibling routed outlet view, same keep-mounted
+  // The session stage (docs/specs/session-stage.md): the screen New chat routes to.
+  // A sibling routed outlet view, same contract as the others below — but note its
+  // effect on `overlayView`: the kept-mounted connected Workspaces must hide behind
+  // it too, and the install banner must NOT show over it (the stage's own
+  // `needs-install` branch is the visible install surface there).
+  const inNewSession = nav.view === 'new-session'
+  // The Skills browser (#259): a sibling routed outlet view under the same
   // contract as Settings — connected Workspaces hide (not unmount) beneath it.
   const inSkills = nav.view === 'skills'
   // The Bot create/edit form (#447): a third routed outlet view under the SAME
@@ -1323,7 +1392,7 @@ export function App(): JSX.Element {
   // target whose Bot was deleted is not a Bot form (#447 review, D1).
   const routineFormTarget = resolveRoutineFormTarget(nav.routineForm ?? null, bots)
   const inRoutineForm = nav.view === 'routine-form' && routineFormTarget !== null
-  const overlayView = inSettings || inSkills || inBotForm || inRoutineForm
+  const overlayView = inSettings || inSkills || inBotForm || inRoutineForm || inNewSession
   // Persistent missing-CLI banner (visibility is the pure `installBannerMessage`):
   // spans the shell under the window chrome so a selected Workspace / open Thread
   // still surfaces the missing toolchain; suppressed where the fuller guidance is
@@ -1335,6 +1404,45 @@ export function App(): JSX.Element {
     inSettings,
     installOutletVisible: emptyOutletVisible,
   })
+
+  // The session stage (docs/specs/session-stage.md): ONE element rendered by BOTH
+  // of its two outlets — the `new-session` nav view (where New chat routes) and the
+  // cold outlet's empty slot (the same screen at first open / after a clear).
+  // `EmptyState` routes its first-run branches internally; the idle branch IS the
+  // stage. The target project follows the New chat rule (selected, else most
+  // recent); `connect` narrates the ACP preload, and the models come from the warm
+  // agent's connect-time Thread (null until warm — the dropdown hides, not breaks).
+  const sessionStageTargetId = nav.selectedWorkspaceId ?? recents[0]?.id ?? null
+  const sessionStageModels = (() => {
+    const target = sessionStageTargetId
+    if (!target) return null
+    const wts = workspaceThreadStateFor(workspaceThreads, target)
+    return wts ? (configFor(workspaceThreads, target, wts.active)?.models ?? null) : null
+  })()
+  const sessionStage = (
+    <EmptyState
+      state={firstRunState(detect, recents)}
+      detect={detect}
+      loading={loading}
+      opening={opening}
+      workspaces={recents}
+      selectedWorkspaceId={sessionStageTargetId}
+      connect={selectedConnection(connections, sessionStageTargetId)}
+      models={sessionStageModels}
+      modelPick={sessionStageTargetId ? persistedModelPickFor(sessionStageTargetId) : null}
+      onStartChat={startChatFromEmptyState}
+      onRecheck={() => void runDetect()}
+      onOpenProject={() => void openProject()}
+      onPickModel={(modelId) => {
+        if (sessionStageTargetId) liftWorkspaceModelPick(sessionStageTargetId, modelId)
+      }}
+      onPickWorkspace={pickProjectFromSessionStage}
+      onClearWorkspace={() => navDispatch({ type: 'clear' })}
+      onRetryConnect={() => {
+        if (sessionStageTargetId) void connectWorkspace(sessionStageTargetId)
+      }}
+    />
+  )
   const outlet = (
     <>
       {connectedIds.map((wid) => {
@@ -1488,6 +1596,11 @@ export function App(): JSX.Element {
                 onClose={() => navDispatch({ type: 'close-skills' })}
               />
             </div>
+          ) : inNewSession ? (
+            // The session stage's routed view (docs/specs/session-stage.md): the
+            // same element the cold outlet's empty slot renders, so New chat's
+            // target and first open show ONE screen.
+            <div className="h-full p-6">{sessionStage}</div>
           ) : selected.status === 'connected' ? null : ( // connected: rendered (visible) in the keep-mounted map above
             // h-full so a cold Thread's `.conv` (height: 100%) keeps its internal scroll.
             <div className="h-full p-6">
@@ -1504,23 +1617,10 @@ export function App(): JSX.Element {
                   nav={nav}
                   onClose={() => navDispatch({ type: 'clear' })}
                   onContinue={(thread) => void continueColdThread(thread)}
-                  empty={
-                    <EmptyState
-                      state={firstRunState(detect, recents)}
-                      detect={detect}
-                      loading={loading}
-                      opening={opening}
-                      workspaceName={selectedWorkspaceName}
-                      chatTargetName={
-                        recents.find(
-                          (w) => w.id === (nav.selectedWorkspaceId ?? recents[0]?.id),
-                        )?.displayName ?? null
-                      }
-                      onStartChat={startChatFromEmptyState}
-                      onRecheck={() => void runDetect()}
-                      onOpenProject={() => void openProject()}
-                    />
-                  }
+                  // The session stage — the SAME element the routed `new-session`
+                  // view renders, so the cold outlet's empty slot and New chat's
+                  // target are one screen, not two variants of one.
+                  empty={sessionStage}
                 />
               )}
             </div>
@@ -1681,6 +1781,7 @@ function liveMetasFor(
   cold: ThreadMeta[],
   wts: WorkspaceThreadState | null,
   bots: readonly BotRecord[],
+  includeConnectionThread = true,
 ): ThreadMeta[] {
   const byId = new Map(cold.map((t) => [t.id, t]))
   const ids = wts ? wts.live : new Set([conn.threadId])
@@ -1688,7 +1789,8 @@ function liveMetasFor(
   for (const id of ids) {
     const existing = byId.get(id)
     if (existing) metas.push(existing)
-    else if (id === conn.threadId) metas.push(synthConnectionMeta(conn))
+    else if (id === conn.threadId && includeConnectionThread)
+      metas.push(synthConnectionMeta(conn))
     else
       metas.push({
         id,

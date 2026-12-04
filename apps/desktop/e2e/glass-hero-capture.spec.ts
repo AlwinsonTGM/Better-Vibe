@@ -31,13 +31,20 @@ test('glass hero: chat right away, from cold open to first reply', async () => {
   try {
     await page.emulateMedia({ reducedMotion: 'reduce' })
 
-    // The cold open IS the redesigned hero: glass Mistral mark, time greeting,
-    // and the composer front and center — before any thread or connection.
-    const hero = page.getByRole('textbox', { name: 'Start a new chat' })
+    // The cold open IS the session stage: glass Mistral mark, the reference's
+    // greeting line with its live chips, and the composer front and center —
+    // before any thread or connection. Scoped to the stage: the ACP preload
+    // keeps the connected Workspace's own composer mounted (hidden) behind it.
+    const stage = page.locator('[data-session-stage]')
+    const hero = stage.getByRole('textbox', { name: 'Start a new chat' })
     await expect(hero).toBeVisible()
-    await expect(page.getByText('What should we build')).toBeVisible()
-    // The hero's composer names the Workspace the thread will start in (scoped
-    // to main + exact: the sidebar row and the hint sentence say it too).
+    await expect(page.getByText(/let.s start a/)).toBeVisible()
+    // The session-host chip (the reference's "local session" placement) and the
+    // project chip naming the target Workspace, both inside the headline.
+    await expect(stage.getByRole('button', { name: 'Select session host' })).toBeVisible()
+    await expect(stage.getByRole('button', { name: 'Select project' })).toBeVisible()
+    // The project chip names the Workspace the thread will start in (scoped
+    // to main + exact: the sidebar row says it too).
     await expect(
       page.getByRole('main').getByText('seeded-project', { exact: true }),
     ).toBeVisible()
@@ -45,7 +52,7 @@ test('glass hero: chat right away, from cold open to first reply', async () => {
 
     // Mid-composition: the send action wakes up with text in the box.
     await hero.fill('Hello fake agent')
-    await expect(page.getByLabel('Send message')).toBeEnabled()
+    await expect(stage.getByLabel('Send message')).toBeEnabled()
     await page.screenshot({ path: resolve(STILLS, 'hero-typed.png') })
 
     // ⏎ sends straight from the hero. No thread exists yet: the Workspace
