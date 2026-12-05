@@ -55,8 +55,11 @@ test('capture the app stills', async () => {
 
     // The new-chat hero (the liquid-glass wave's flagship frame): the cold open of a
     // seeded app — the glass Mistral mark over the palette's aurora, the time-of-day
-    // greeting, and the composer that starts the chat right away (⏎ sends).
-    await expect(page.getByRole('textbox', { name: 'Start a new chat' })).toBeVisible()
+    // greeting, and the session bar's own composer (its empty-thread placeholder)
+    // that starts the chat right away (⏎ sends).
+    await expect(
+      page.locator('[data-session-stage]').getByRole('textbox', { name: 'Ask anything…' }),
+    ).toBeVisible()
     await page.screenshot({ path: resolve(STILLS, '00-new-chat-hero.png') })
 
     // The flagship conversation: one scripted turn, settled (the reply is on screen

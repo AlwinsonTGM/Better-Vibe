@@ -33,7 +33,6 @@ import {
   panesOf,
   workspaceThreadsReducer,
   workspaceThreadStateFor,
-  configFor,
   selectedFor,
   type WorkspaceThreadState,
 } from './connection/workspace-threads'
@@ -78,7 +77,10 @@ import {
   promoteWorkspaceFirstPrompt,
   stashThreadFirstPrompt,
   stashWorkspaceFirstPrompt,
+  type FirstPromptImage,
+  type FirstPromptPayload,
 } from './shell/first-prompt-queue'
+import { getWorkspaceCommands } from './conversation/workspace-commands'
 import { installBannerMessage } from './shell/install-banner'
 import { InstallBanner } from './shell/InstallBanner'
 import { findSelectedThread, type NavState } from './shell/nav-reducer'
@@ -306,6 +308,27 @@ export function App(): JSX.Element {
   // lift the session stage's pre-thread pick goes through, which is why it is a named
   // function and not the hook's inline callback.
   const controls = useThreadControls(workspaceThreads, wtDispatch, liftWorkspaceModelPick)
+
+  /**
+   * The session stage's PENDING thread id: the id the stage's composer picks are
+   * cached against (the draft-config seam needs a thread id before any thread
+   * exists) and the id the first prompt mints the thread with, so the cached
+   * picks ride into the minted session's bind apply. Regenerated after every
+   * send, so the next stage visit starts with clean picks; never a row anywhere
+   * until the prompt mints it.
+   */
+  const stageDraftIdRef = useRef<string>(crypto.randomUUID())
+
+  /** Cache one of the stage composer's config picks against the pending thread. */
+  function preselectStageDraftConfig(axis: ThreadConfigAxis, value: string): void {
+    const target = nav.selectedWorkspaceId ?? recents[0]?.id ?? null
+    if (!target) return
+    controls.preselectDraftConfig(target, stageDraftIdRef.current, axis, value)
+    // The model axis ALSO lifts to the Workspace's standing intent — the same
+    // lift the old stage's model dropdown made, so an idle Workspace's connect
+    // still seeds the pick (`seedPersistedModelPick`).
+    if (axis === 'model') liftWorkspaceModelPick(target, value)
+  }
 
   /**
    * Record a model pick as a Workspace's STANDING intent (localStorage, the same key
@@ -692,8 +715,8 @@ export function App(): JSX.Element {
    * record under this preserved id. So an abandoned draft leaves zero residue and
    * vanishes on restart; the sidebar only ever lists prompted Threads.
    */
-  function newThread(workspaceId: string): string {
-    const threadId = crypto.randomUUID()
+  function newThread(workspaceId: string, presetId?: string): string {
+    const threadId = presetId ?? crypto.randomUUID()
     wtDispatch({ type: 'open', workspaceId, threadId })
     // A fresh draft inherits the Workspace's pick as standing intent: the chip shows it,
     // and the first prompt carries it to main, which applies it to the minted session
@@ -761,31 +784,39 @@ export function App(): JSX.Element {
   }
 
   /**
-   * The new-chat hero's "chat right away" submit (shell/EmptyState): start the
-   * machinery and hand the text to the first-prompt seam
+   * The session stage's "chat right away" submit (the stage composer): start the
+   * machinery and hand the payload to the first-prompt seam
    * (shell/first-prompt-queue), which the mounted Conversation drains on mount.
    * Same target rule as `startNewChat`; the two routes differ by connection
-   * state — a warm Workspace mints a draft Thread NOW (the text rides on its
-   * id), an idle one gets `selectWorkspace`'d and the text rides on the
-   * WORKSPACE until its connect lands, when `applyConnectResult` promotes it
-   * onto the agent's auto-opened Thread.
+   * state — a warm Workspace mints a draft Thread NOW (the payload rides on its
+   * id, and the composer's cached config picks ride with it), an idle one gets
+   * `selectWorkspace`'d and the payload rides on the WORKSPACE until its
+   * connect lands, when `applyConnectResult` promotes it onto the agent's
+   * auto-opened Thread. Returns FALSE when there is no target to start in — the
+   * stage composer keeps its payload for retry.
    */
-  function startChatFromEmptyState(text: string): void {
+  function startChatFromEmptyState(text: string, images: FirstPromptImage[]): boolean {
     // Where the session runs is part of the request (phase 2): an SSH host says "on that
     // machine, in the remote dir I typed", and NOTHING local is touched — a remote dir is
     // not a Workspace id, so the local branch below would silently start the wrong agent.
     if (sessionHosts.selection.kind === 'ssh') {
-      void startRemoteChat(sessionHosts.selection.hostId, sessionHosts.remoteDir, text)
-      return
+      void startRemoteChat(sessionHosts.selection.hostId, sessionHosts.remoteDir, { text, images })
+      return true
     }
     const target = nav.selectedWorkspaceId ?? recents[0]?.id ?? null
-    if (!target) return
+    if (!target) return false
     if (connections[target]?.status === 'connected') {
-      stashThreadFirstPrompt(newThread(target), text)
+      // Mint with the stage's PENDING id, so the config picks its composer cached
+      // against it follow the thread into its bind apply; then re-arm the stage
+      // with a fresh pending id for the next visit.
+      const threadId = newThread(target, stageDraftIdRef.current)
+      stageDraftIdRef.current = crypto.randomUUID()
+      stashThreadFirstPrompt(threadId, { text, images })
     } else {
-      stashWorkspaceFirstPrompt(target, text)
+      stashWorkspaceFirstPrompt(target, { text, images })
       selectWorkspace(target)
     }
+    return true
   }
 
   /**
@@ -803,7 +834,11 @@ export function App(): JSX.Element {
    * Conversation sends it. Nothing here waits for the remote agent: the phone's cold start
    * is exactly what the stage's "Starting agent…" row is for.
    */
-  async function startRemoteChat(hostId: string, remoteDir: string, text: string): Promise<void> {
+  async function startRemoteChat(
+    hostId: string,
+    remoteDir: string,
+    payload: FirstPromptPayload,
+  ): Promise<void> {
     const result = await window.api.startThread({
       workspaceDir: remoteDir,
       sessionHost: { kind: 'ssh', hostId },
@@ -819,7 +854,7 @@ export function App(): JSX.Element {
       if (agentId) void window.api.stopAgent(agentId)
       return
     }
-    stashWorkspaceFirstPrompt(workspace.id, text)
+    stashWorkspaceFirstPrompt(workspace.id, payload)
     selectWorkspaceInNavigation(workspace.id)
     applyConnectResult(workspace.id, result, true)
   }
@@ -1478,15 +1513,25 @@ export function App(): JSX.Element {
   // cold outlet's empty slot (the same screen at first open / after a clear).
   // `EmptyState` routes its first-run branches internally; the idle branch IS the
   // stage. The target project follows the New chat rule (selected, else most
-  // recent); `connect` narrates the ACP preload, and the models come from the warm
-  // agent's connect-time Thread (null until warm — the dropdown hides, not breaks).
+  // recent). The composer is the session bar's own, so its controls come from the
+  // SAME resolver a draft thread's picker uses — the connection's option lists
+  // with the stage's cached picks overlaid, read against the PENDING thread id the
+  // first prompt mints (a pick shows immediately and rides the mint); null until
+  // the agent is warm (the pickers hide, not break). The `/` autocomplete reads
+  // the Workspace's last-known command list.
   const sessionStageTargetId = nav.selectedWorkspaceId ?? recents[0]?.id ?? null
-  const sessionStageModels = (() => {
-    const target = sessionStageTargetId
-    if (!target) return null
-    const wts = workspaceThreadStateFor(workspaceThreads, target)
-    return wts ? (configFor(workspaceThreads, target, wts.active)?.models ?? null) : null
-  })()
+  const sessionStageConnection =
+    sessionStageTargetId && connections[sessionStageTargetId]?.status === 'connected'
+      ? connections[sessionStageTargetId].thread
+      : null
+  const sessionStageControls = sessionStageConnection
+    ? resolveActiveControls(
+        workspaceThreads,
+        sessionStageConnection,
+        stageDraftIdRef.current,
+        window.localStorage,
+      )
+    : null
   const sessionStage = (
     <EmptyState
       state={firstRunState(detect, recents, { hasSshHosts: sessionHosts.hosts.length > 0 })}
@@ -1496,14 +1541,15 @@ export function App(): JSX.Element {
       workspaces={recents}
       selectedWorkspaceId={sessionStageTargetId}
       connect={selectedConnection(connections, sessionStageTargetId)}
-      models={sessionStageModels}
-      modelPick={sessionStageTargetId ? persistedModelPickFor(sessionStageTargetId) : null}
+      agentId={sessionStageConnection?.agentId ?? ''}
+      controls={sessionStageControls}
+      commands={
+        sessionStageTargetId ? getWorkspaceCommands(window.localStorage, sessionStageTargetId) : []
+      }
       onStartChat={startChatFromEmptyState}
       onRecheck={() => void runDetect()}
       onOpenProject={() => void openProject()}
-      onPickModel={(modelId) => {
-        if (sessionStageTargetId) liftWorkspaceModelPick(sessionStageTargetId, modelId)
-      }}
+      onSetConfig={preselectStageDraftConfig}
       onPickWorkspace={pickProjectFromSessionStage}
       onClearWorkspace={() => navDispatch({ type: 'clear' })}
       onRetryConnect={() => {

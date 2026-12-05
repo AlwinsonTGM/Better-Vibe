@@ -6,29 +6,37 @@ import {
   stashThreadFirstPrompt,
   stashWorkspaceFirstPrompt,
   takeThreadFirstPrompt,
+  type FirstPromptImage,
 } from './first-prompt-queue'
+
+const IMG: FirstPromptImage = { data: 'aGk=', mimeType: 'image/png', previewUrl: 'data:image/png;base64,aGk=' }
 
 beforeEach(() => {
   clearFirstPromptQueue()
 })
 
 describe('stashThreadFirstPrompt', () => {
-  it('stores trimmed text, retrievable once', () => {
-    stashThreadFirstPrompt('t1', '  hello world  ')
-    expect(takeThreadFirstPrompt('t1')).toBe('hello world')
+  it('stores trimmed text with its images, retrievable once', () => {
+    stashThreadFirstPrompt('t1', { text: '  hello world  ', images: [IMG] })
+    expect(takeThreadFirstPrompt('t1')).toEqual({ text: 'hello world', images: [IMG] })
     expect(firstPromptQueueIsEmpty()).toBe(true)
   })
 
-  it('ignores blank text rather than queueing an empty prompt', () => {
-    stashThreadFirstPrompt('t1', '   ')
+  it('ignores a blank, image-less payload rather than queueing an empty prompt', () => {
+    stashThreadFirstPrompt('t1', { text: '   ', images: [] })
     expect(takeThreadFirstPrompt('t1')).toBeNull()
+  })
+
+  it('keeps an image-only prompt (the composer may send attachments alone)', () => {
+    stashThreadFirstPrompt('t1', { text: '', images: [IMG] })
+    expect(takeThreadFirstPrompt('t1')).toEqual({ text: '', images: [IMG] })
   })
 })
 
 describe('takeThreadFirstPrompt', () => {
   it('is destructive: a second take (remount) gets nothing', () => {
-    stashThreadFirstPrompt('t1', 'once only')
-    expect(takeThreadFirstPrompt('t1')).toBe('once only')
+    stashThreadFirstPrompt('t1', { text: 'once only', images: [] })
+    expect(takeThreadFirstPrompt('t1')).toEqual({ text: 'once only', images: [] })
     expect(takeThreadFirstPrompt('t1')).toBeNull()
   })
 
@@ -39,9 +47,9 @@ describe('takeThreadFirstPrompt', () => {
 
 describe('promoteWorkspaceFirstPrompt', () => {
   it('moves a workspace stash onto the connect-landed thread', () => {
-    stashWorkspaceFirstPrompt('ws1', 'start me up')
+    stashWorkspaceFirstPrompt('ws1', { text: 'start me up', images: [IMG] })
     expect(promoteWorkspaceFirstPrompt('ws1', 'thread-9')).toBe(true)
-    expect(takeThreadFirstPrompt('thread-9')).toBe('start me up')
+    expect(takeThreadFirstPrompt('thread-9')).toEqual({ text: 'start me up', images: [IMG] })
     expect(firstPromptQueueIsEmpty()).toBe(true)
   })
 
@@ -51,7 +59,7 @@ describe('promoteWorkspaceFirstPrompt', () => {
   })
 
   it('does not resurrect a workspace stash on a second connect', () => {
-    stashWorkspaceFirstPrompt('ws1', 'one shot')
+    stashWorkspaceFirstPrompt('ws1', { text: 'one shot', images: [] })
     expect(promoteWorkspaceFirstPrompt('ws1', 't-a')).toBe(true)
     expect(promoteWorkspaceFirstPrompt('ws1', 't-b')).toBe(false)
     expect(takeThreadFirstPrompt('t-b')).toBeNull()
@@ -59,10 +67,10 @@ describe('promoteWorkspaceFirstPrompt', () => {
 })
 
 describe('stashWorkspaceFirstPrompt', () => {
-  it('keeps the latest text when re-stashed', () => {
-    stashWorkspaceFirstPrompt('ws1', 'first')
-    stashWorkspaceFirstPrompt('ws1', 'second')
+  it('keeps the latest payload when re-stashed', () => {
+    stashWorkspaceFirstPrompt('ws1', { text: 'first', images: [] })
+    stashWorkspaceFirstPrompt('ws1', { text: 'second', images: [] })
     promoteWorkspaceFirstPrompt('ws1', 't1')
-    expect(takeThreadFirstPrompt('t1')).toBe('second')
+    expect(takeThreadFirstPrompt('t1')).toEqual({ text: 'second', images: [] })
   })
 })

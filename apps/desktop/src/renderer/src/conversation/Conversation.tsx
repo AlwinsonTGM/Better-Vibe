@@ -315,10 +315,11 @@ export function Conversation({
   // draft mints its durable session on this first prompt exactly like a
   // composer send (#58). The take is DESTRUCTIVE — the seam's own guarantee
   // that a StrictMode remount or a switch-away-and-back can never double-send
-  // the same opening prompt.
+  // the same opening prompt. The payload carries the hero composer's staged
+  // images (media input on the session stage).
   useEffect(() => {
     const firstPrompt = takeThreadFirstPrompt(thread.threadId)
-    if (firstPrompt) void submitPrompt(firstPrompt, [])
+    if (firstPrompt) void submitPrompt(firstPrompt.text, firstPrompt.images)
     // eslint-disable-next-line react-hooks/exhaustive-deps -- submitPrompt (this mount's own) is stable; the take must run ONCE per mount.
   }, [thread.threadId])
   // Unmount snapshot: give the folded view back to the cache so the next mount

@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState, type JSX } from 'react'
 import { Check, Copy } from 'lucide-react'
 import { Button as GlassButton } from 'glisse'
-import type { ListMetadataResult, ThreadModels, VibeDetectResult } from '../../../shared/ipc'
+import type { ListMetadataResult, ThreadAgentControls, ThreadConfigAxis, VibeDetectResult } from '../../../shared/ipc'
+import type { AcpCommand } from '../conversation/reducer'
 import { INSTALL_COMMAND, INSTALL_DOCS_URL, INSTALL_HINT } from '../../../shared/install-guidance'
 import { Button } from '../ui/button'
 import { CodeText } from '../ui/code-text'
 import { Environment } from '../settings/Environment'
+import type { FirstPromptImage } from './first-prompt-queue'
 import type { FirstRunState } from './first-run'
 import { HeroMark, HeroRoot } from './new-session/NewSessionScreen'
 import { NewSessionScreen } from './new-session/NewSessionScreen'
@@ -30,12 +32,13 @@ export function EmptyState({
   workspaces,
   selectedWorkspaceId,
   connect,
-  models,
-  modelPick,
+  agentId,
+  controls,
+  commands,
   onStartChat,
   onRecheck,
   onOpenProject,
-  onPickModel,
+  onSetConfig,
   onPickWorkspace,
   onClearWorkspace,
   onRetryConnect,
@@ -50,16 +53,18 @@ export function EmptyState({
   selectedWorkspaceId: string | null
   /** The target Workspace's connection state (the screen narrates the warm-up). */
   connect: ConnectState
-  /** The warm agent's advertised models, once connected (drives the dropdown). */
-  models: ThreadModels | null
-  /** The Workspace's persisted model pick. */
-  modelPick: string | null
-  /** Submit the typed text — App starts the thread and sends the first prompt. */
-  onStartChat: (text: string) => void
+  /** The warm agent's id; '' while the agent warms. */
+  agentId: string
+  /** The stage's agent controls (option lists + the stage's picks), once warm. */
+  controls: ThreadAgentControls | null
+  /** The Workspace's last-known slash commands, for the composer's autocomplete. */
+  commands: AcpCommand[]
+  /** Submit the composed payload — App starts the thread and sends the first prompt. */
+  onStartChat: (text: string, images: FirstPromptImage[]) => boolean
   onRecheck: () => void
   onOpenProject: () => void
-  /** Record a model pick as the Workspace's standing intent. */
-  onPickModel: (modelId: string) => void
+  /** Record a config pick (mode / model / effort) against the stage's pending thread. */
+  onSetConfig: (axis: ThreadConfigAxis, value: string) => void
   /** Pick the target project from the session screen's picker. */
   onPickWorkspace: (workspaceId: string) => void
   /** Clear the project chip. */
@@ -137,12 +142,13 @@ export function EmptyState({
       workspaces={workspaces}
       selectedWorkspaceId={selectedWorkspaceId}
       connect={connect}
-      models={models}
-      modelPick={modelPick}
+      agentId={agentId}
+      controls={controls}
+      commands={commands}
       opening={opening}
       onStartChat={onStartChat}
       onOpenProject={onOpenProject}
-      onPickModel={onPickModel}
+      onSetConfig={onSetConfig}
       onPickWorkspace={onPickWorkspace}
       onClearWorkspace={onClearWorkspace}
       onRetryConnect={onRetryConnect}

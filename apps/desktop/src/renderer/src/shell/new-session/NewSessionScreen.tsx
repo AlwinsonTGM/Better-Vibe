@@ -1,13 +1,15 @@
-import { useEffect, useRef, useState, type JSX, type KeyboardEvent } from 'react'
-import { ArrowUp, Folder, Loader2, Monitor, Plus, Terminal, Trash2, X } from 'lucide-react'
-import { Glass, Button as GlassButton } from 'glisse'
-import type { HostProbeResult, ListMetadataResult, ThreadModels } from '../../../../shared/ipc'
+import { useMemo, useState, type JSX } from 'react'
+import { Folder, Loader2, Monitor, Plus, Terminal, Trash2, X } from 'lucide-react'
+import type { HostProbeResult, ListMetadataResult, ThreadAgentControls, ThreadConfigAxis } from '../../../../shared/ipc'
 import { parseSshWorkspaceDir } from '../../../../shared/ssh-workspace'
 import type { ConnectState } from '../../connection/routing'
+import type { AcpCommand } from '../../conversation/reducer'
+import { Composer } from '../../conversation/Composer'
+import type { FirstPromptImage } from '../first-prompt-queue'
+import type { FollowUpQueue } from '../../conversation/follow-up-queue'
 import { cn } from '../../lib/utils'
 import { Menu, MenuContent, MenuItem, MenuRadioGroup, MenuRadioItem, MenuTrigger } from '../../ui/menu'
 import { Button } from '../../ui/button'
-import { ModelDropdown } from '../../model-picker/ModelDropdown'
 import { Logo } from '../logo'
 import { sessionGreetingWord } from '../greeting'
 import {
@@ -31,8 +33,12 @@ import {
  *
  * — the SESSION-HOST chip (where the agent runs; Local today, SSH hosts next) and
  * the PROJECT chip (which folder it runs in; removable, and re-pickable from the
- * recents list). Below it, the composer: the model dropdown (the Workspace's
- * standing pick, applied when the first prompt mints the session) and send.
+ * recents list). Below it, THE SESSION BAR'S OWN COMPOSER — the same component a
+ * live Thread mounts, not a hero lookalike — so the stage has everything a
+ * session has: the permission Mode picker, the model dropdown, reasoning effort,
+ * image attach/paste/drag, and the send. Its draft persists under the stage's
+ * stable key, and its config picks ride App's pre-prompt draft seam (a pick
+ * caches against the thread id the first prompt mints, and applies on bind).
  *
  * No thread exists on this screen BY DESIGN: a thread is minted only when the
  * first prompt is sent (`onStartChat` → App's first-prompt seam), so clicking New
@@ -42,6 +48,13 @@ import {
  * handshake run, silence once warm.
  */
 
+/**
+ * The Composer's draft key on the stage. A stable synthetic id (never a minted
+ * thread id): the stage draft survives view switches and app restarts, and no
+ * real thread can collide with it.
+ */
+const SESSION_STAGE_DRAFT_ID = 'session-stage'
+
 /** The label the host chip shows for the one host this phase ships. */
 const LOCAL_HOST_LABEL = 'local session'
 
@@ -49,12 +62,13 @@ export function NewSessionScreen({
   workspaces,
   selectedWorkspaceId,
   connect,
-  models,
-  modelPick,
+  agentId,
+  controls,
+  commands,
   opening,
   onStartChat,
   onOpenProject,
-  onPickModel,
+  onSetConfig,
   onPickWorkspace,
   onClearWorkspace,
   onRetryConnect,
@@ -65,18 +79,24 @@ export function NewSessionScreen({
   selectedWorkspaceId: string | null
   /** The target Workspace's connection state — the preload narrator + error rows. */
   connect: ConnectState
-  /** The warm agent's advertised models, once connected (drives the dropdown). */
-  models: ThreadModels | null
-  /** The Workspace's persisted model pick (the dropdown's standing selection). */
-  modelPick: string | null
+  /** The warm agent's id (the composer's file listing needs it); '' while cold. */
+  agentId: string
+  /** The stage's agent controls: the warm agent's option lists + the stage's picks. */
+  controls: ThreadAgentControls | null
+  /** The Workspace's last-known slash commands, for the composer's `/` autocomplete. */
+  commands: AcpCommand[]
   /** An Open-project dialog is in flight — busies the picker's "Open project…" row. */
   opening: boolean
-  /** Submit the typed text — App starts the thread and sends the first prompt. */
-  onStartChat: (text: string) => void
+  /**
+   * Submit the composed payload — App starts the thread and sends the first
+   * prompt. FALSE (and the composer keeps its payload for retry) when there is
+   * no target to start a session in.
+   */
+  onStartChat: (text: string, images: FirstPromptImage[]) => boolean
   /** Open a folder via the OS dialog (the picker menu's last row). */
   onOpenProject: () => void
-  /** Record a model pick as the Workspace's standing intent. */
-  onPickModel: (modelId: string) => void
+  /** Record a config pick (mode / model / effort) against the stage's pending thread. */
+  onSetConfig: (axis: ThreadConfigAxis, value: string) => void
   /** Pick the target project from the menu (also routes a sign-in through to it). */
   onPickWorkspace: (workspaceId: string) => void
   /** Clear the project chip — the "NO PROJECT" hero. */
@@ -92,6 +112,20 @@ export function NewSessionScreen({
   // A remote session needs only a path; a local one needs a Workspace. This is the one
   // place the screen asks "can we start?", and the composer's send rides on it.
   const hasTarget = isRemote ? remoteDir.trim().length > 0 : selected !== null
+  // The stage never queues (no turn can stream here) and never interrupts: a
+  // stable inert queue satisfies the Composer without wiring the follow-up store.
+  const inertFollowUps: FollowUpQueue = useMemo(
+    () => ({
+      queued: [],
+      sending: false,
+      enqueue: () => {},
+      dequeueHead: () => null,
+      remove: () => {},
+      beginSend: () => {},
+      endSend: () => {},
+    }),
+    [],
+  )
   return (
     <HeroRoot>
       <HeroMark />
@@ -147,12 +181,30 @@ export function NewSessionScreen({
           </Button>
         </div>
       )}
-      <HeroComposer
-        hasProject={hasTarget}
-        models={models}
-        modelPick={modelPick}
-        onPickModel={onPickModel}
-        onStartChat={onStartChat}
+      {/*
+        The session bar's own Composer (conversation/Composer.tsx), not a hero
+        lookalike: the permission Mode picker, model dropdown, reasoning effort,
+        and image attach/paste/drag all come with it. `boundSessionId` is null —
+        a pre-prompt draft — so its pickers are live and a pick rides App's
+        draft-config cache to the session the first prompt mints. A send with no
+        target resolves false, which the Composer answers by KEEPING the payload
+        for retry (the session composer's own keep-on-failure contract).
+      */}
+      <Composer
+        threadId={SESSION_STAGE_DRAFT_ID}
+        agentId={agentId}
+        boundSessionId={null}
+        isProcessing={false}
+        isEmpty
+        availableCommands={commands}
+        sentPromptHistory={[]}
+        followUps={inertFollowUps}
+        submitPrompt={(text, images) => Promise.resolve(onStartChat(text, images))}
+        modes={controls?.modes ?? null}
+        models={controls?.models ?? null}
+        reasoningEffort={controls?.reasoningEffort ?? null}
+        onSetConfig={(axis, value) => onSetConfig(axis, value)}
+        autoFocusComposer
       />
     </HeroRoot>
   )
@@ -531,94 +583,6 @@ function ProjectChip({
         <X className="size-3.5" aria-hidden />
       </button>
     </span>
-  )
-}
-
-/**
- * The hero composer (moved from EmptyState's idle hero): a glisse Glass card with
- * an auto-growing textarea and the model dropdown + send in its bottom row — the
- * reference's composer minus its hint line (the reference shows none, and the old
- * `⏎ starts a live thread…` note is gone). Enter sends (IME-guarded), Shift+Enter
- * breaks the line; the send stays disabled until there is BOTH a project and text.
- */
-function HeroComposer({
-  hasProject,
-  models,
-  modelPick,
-  onPickModel,
-  onStartChat,
-}: {
-  hasProject: boolean
-  models: ThreadModels | null
-  modelPick: string | null
-  onPickModel: (modelId: string) => void
-  onStartChat: (text: string) => void
-}): JSX.Element {
-  const [text, setText] = useState('')
-  const taRef = useRef<HTMLTextAreaElement>(null)
-
-  // Auto-grow with the text, capped before it crowds the hero.
-  useEffect(() => {
-    const el = taRef.current
-    if (!el) return
-    el.style.height = 'auto'
-    el.style.height = `${Math.min(el.scrollHeight, 180)}px`
-  }, [text])
-
-  function submit(): void {
-    const trimmed = text.trim()
-    if (!trimmed || !hasProject) return
-    setText('')
-    onStartChat(trimmed)
-  }
-
-  function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>): void {
-    if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
-      event.preventDefault()
-      submit()
-    }
-  }
-
-  // The dropdown reads the Workspace's STANDING pick as its current (the pick the
-  // first prompt carries into the minted session); without a warm agent yet there
-  // are no advertised models to list, so the chip stays hidden until warm.
-  const standingModels = models
-    ? { ...models, currentModelId: modelPick ?? models.currentModelId }
-    : null
-
-  return (
-    <Glass
-      variant="regular"
-      className="liquid-composer flex flex-col gap-2.5 p-3.5"
-      style={{ borderRadius: 'calc(var(--bv-v2-r-lg, 10px) + 6px)' }}
-    >
-      <textarea
-        ref={taRef}
-        autoFocus
-        aria-label="Start a new chat"
-        rows={2}
-        value={text}
-        onChange={(event) => setText(event.target.value)}
-        onKeyDown={onKeyDown}
-        placeholder={hasProject ? 'What do you want to build?' : 'Pick a project to start a session'}
-        className="max-h-[180px] w-full resize-none border-0 bg-transparent px-1.5 py-0.5 text-[15px] leading-6 text-foreground outline-none placeholder:text-muted-foreground"
-      />
-      <div className="flex min-w-0 items-center justify-between gap-3">
-        <div className="flex min-w-0 items-center gap-1">
-          {standingModels && (
-            <ModelDropdown models={standingModels} disabled={false} onSelect={onPickModel} />
-          )}
-        </div>
-        <GlassButton
-          variant="filled"
-          icon={<ArrowUp className="size-4" aria-hidden />}
-          aria-label="Send message"
-          disabled={!text.trim() || !hasProject}
-          onClick={submit}
-          className={text.trim() && hasProject ? undefined : 'opacity-35'}
-        />
-      </div>
-    </Glass>
   )
 }
 

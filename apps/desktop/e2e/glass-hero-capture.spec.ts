@@ -36,7 +36,9 @@ test('glass hero: chat right away, from cold open to first reply', async () => {
     // before any thread or connection. Scoped to the stage: the ACP preload
     // keeps the connected Workspace's own composer mounted (hidden) behind it.
     const stage = page.locator('[data-session-stage]')
-    const hero = stage.getByRole('textbox', { name: 'Start a new chat' })
+    // The stage's composer is the session bar's own Composer now: its empty-thread
+    // placeholder ("Ask anything…") is the accessible name, like a draft thread's.
+    const hero = stage.getByRole('textbox', { name: 'Ask anything…' })
     await expect(hero).toBeVisible()
     await expect(page.getByText(/let.s start a/)).toBeVisible()
     // The session-host chip (the reference's "local session" placement) and the
