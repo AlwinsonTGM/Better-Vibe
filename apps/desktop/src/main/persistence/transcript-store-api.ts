@@ -23,4 +23,6 @@ export interface TranscriptStoreApi {
   putSnapshot(args: ThreadSnapshotPutArgs): Promise<void>
   /** Drop a Thread's log. Idempotent, best-effort. */
   delete(threadId: string): Promise<void>
+  /** Flush any queued writes synchronously before shutdown (SQLite engine). */
+  flush?(): void
 }

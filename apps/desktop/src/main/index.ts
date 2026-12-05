@@ -1707,6 +1707,7 @@ app.whenReady().then(async () => {
     transcriptsDir,
     skipImport: engine === 'memory',
   })
+  transcriptGlobal = transcript
 
 
   // The per-Thread prompt-image attachments dir (sibling of the transcripts —
@@ -1877,8 +1878,11 @@ app.on('window-all-closed', () => {
  * hook below can optimize + close it (closing checkpoints the WAL).
  */
 let stateDbGlobal: StateDb | null = null
+let transcriptGlobal: TranscriptStoreApi | null = null
 
 app.on('will-quit', () => {
+  transcriptGlobal?.flush?.()
+  transcriptGlobal = null
   // Persist the query planner's learnings + checkpoint the WAL on the way out
   // (ADR-0019, #298). Best-effort: a failure here must never block quitting.
   if (stateDbGlobal) {

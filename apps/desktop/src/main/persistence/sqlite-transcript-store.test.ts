@@ -191,3 +191,53 @@ describe('SqliteTranscriptStore.importEntries (one-time legacy import)', () => {
     expect(store.threadExists('nope')).toBe(false)
   })
 })
+
+describe('SqliteTranscriptStore batched appends', () => {
+  it('coalesces concurrent fire-and-forget chunks and flushes synchronously on read', async () => {
+    const { stateDb, store, threadId } = await fixture()
+    const chunk = (text: string) =>
+      acpEventEntry({
+        method: 'session/update',
+        params: {
+          sessionId: 'sess-1',
+          update: {
+            sessionUpdate: 'agent_message_chunk',
+            messageId: 'm-batch',
+            content: { type: 'text', text },
+          },
+        },
+      })
+
+    void store.append(threadId, chunk('Hello '))
+    void store.append(threadId, chunk('batched '))
+    void store.append(threadId, chunk('world!'))
+
+    const entries = await store.read(threadId)
+    expect(entries).toHaveLength(3)
+
+    const prose = stateDb.db
+      .prepare('SELECT item_id, text FROM prose_items WHERE thread_id = ?')
+      .all(threadId) as { item_id: string; text: string }[]
+    expect(prose).toEqual([{ item_id: 'assistant:m-batch', text: 'Hello batched world!' }])
+
+    const hits = stateDb.db
+      .prepare("SELECT COUNT(*) AS n FROM prose_fts WHERE prose_fts MATCH '\"batched\"'")
+      .get() as { n: number }
+    expect(hits.n).toBe(1)
+  })
+
+  it('isolates an invalid FK entry so valid entries in the same batch still persist', async () => {
+    const { store, threadId } = await fixture()
+    await Promise.all([
+      store.append(threadId, userPromptEntry('u1', 'first valid')),
+      store.append('missing-thread', turnCompleteEntry()),
+      store.append(threadId, turnCompleteEntry()),
+    ])
+
+    expect(await store.read(threadId)).toEqual([
+      userPromptEntry('u1', 'first valid'),
+      turnCompleteEntry(),
+    ])
+    expect(await store.read('missing-thread')).toEqual([])
+  })
+})

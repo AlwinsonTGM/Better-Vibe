@@ -1,5 +1,5 @@
 import type { ReadTranscriptResult, ThreadSnapshotPutArgs, TranscriptEntry } from '../../shared/ipc'
-import { projectEntryProse } from './prose-projection'
+import { projectBatchProse, projectEntryProse, type BatchProseItem } from './prose-projection'
 import { isTranscriptEntry } from './transcript'
 import type { TranscriptStoreApi } from './transcript-store-api'
 import type { StateDb } from './sqlite-db'
@@ -9,10 +9,10 @@ import type { StateDb } from './sqlite-db'
  * event log — the source of truth the read projections (FTS prose, fold
  * snapshots; later slices) derive from. A drop-in behind `TranscriptStoreApi`.
  *
- * ORDERING: appends are synchronous single-row inserts in call order, and the
- * global `seq` AUTOINCREMENT is the total order — the legacy store's per-Thread
- * serialized promise chain (which existed to keep fire-and-forget `appendFile`s
- * from racing) has no SQLite equivalent to need.
+ * ORDERING & BATCHING: appends queue in call order and flush together in one
+ * SQLite transaction (coalescing FTS5 prose updates per `(threadId, itemId)`),
+ * while `await append(...)` resolves only after its batch has committed. Reads,
+ * snapshots, deletes, and shutdown flush any pending queue synchronously first.
  *
  * BEST-EFFORT (ADR-0005, unchanged): an append into a locked db, for a Thread
  * whose metadata row is gone (the FK rejects it — e.g. a tee racing a delete,
@@ -23,18 +23,32 @@ import type { StateDb } from './sqlite-db'
  * schema version of every entry is the database's `user_version` (ADR-0019).
  */
 
+const DEFAULT_FLUSH_DELAY_MS = 16
+const MAX_BATCH_SIZE = 200
+
 export interface SqliteTranscriptStoreDeps {
   stateDb: StateDb
   now?: () => number
+  flushDelayMs?: number
+}
+
+interface PendingAppend {
+  threadId: string
+  entry: TranscriptEntry
+  resolve: () => void
 }
 
 export class SqliteTranscriptStore implements TranscriptStoreApi {
   private readonly stateDb: StateDb
   private readonly now: () => number
+  private readonly flushDelayMs: number
+  private pending: PendingAppend[] = []
+  private flushTimer: ReturnType<typeof setTimeout> | null = null
 
   constructor(deps: SqliteTranscriptStoreDeps) {
     this.stateDb = deps.stateDb
     this.now = deps.now ?? Date.now
+    this.flushDelayMs = deps.flushDelayMs ?? DEFAULT_FLUSH_DELAY_MS
   }
 
   private get db() {
@@ -43,6 +57,69 @@ export class SqliteTranscriptStore implements TranscriptStoreApi {
 
   async append(threadId: string, entry: TranscriptEntry): Promise<void> {
     if (this.stateDb.locked) return
+    return new Promise<void>((resolve) => {
+      this.pending.push({ threadId, entry, resolve })
+      if (this.pending.length >= MAX_BATCH_SIZE || this.flushDelayMs <= 0) {
+        this.flush()
+        return
+      }
+      if (!this.flushTimer) {
+        this.flushTimer = setTimeout(() => {
+          this.flushTimer = null
+          this.flush()
+        }, this.flushDelayMs)
+      }
+    })
+  }
+
+  /** Synchronously commit all queued appends in a single transaction. */
+  flush(): void {
+    if (this.flushTimer) {
+      clearTimeout(this.flushTimer)
+      this.flushTimer = null
+    }
+    if (this.pending.length === 0) return
+
+    const batch = this.pending
+    this.pending = []
+
+    try {
+      if (this.stateDb.locked) return
+
+      const ts = this.now()
+      const insertedRows: BatchProseItem[] = []
+      this.db.exec('BEGIN')
+      try {
+        const insert = this.db.prepare(
+          'INSERT INTO transcript_entries (thread_id, kind, payload, created_at) VALUES (?, ?, ?, ?)',
+        )
+        for (const item of batch) {
+          const inserted = insert.run(item.threadId, item.entry.t, JSON.stringify(item.entry), ts)
+          insertedRows.push({
+            threadId: item.threadId,
+            seq: inserted.lastInsertRowid,
+            entry: item.entry,
+          })
+        }
+        projectBatchProse(this.db, insertedRows)
+        this.db.exec('COMMIT')
+      } catch {
+        try {
+          this.db.exec('ROLLBACK')
+        } catch {
+          // BEGIN itself failed — nothing to roll back
+        }
+        // Isolate a bad item (e.g. FK violation for a deleted thread) so valid items in the batch still land.
+        for (const item of batch) {
+          this.appendSingle(item.threadId, item.entry)
+        }
+      }
+    } finally {
+      for (const item of batch) item.resolve()
+    }
+  }
+
+  private appendSingle(threadId: string, entry: TranscriptEntry): void {
     // Entry + its prose projection land in ONE transaction (ADR-0019, #296) so
     // the search index can never drift from the event log.
     this.db.exec('BEGIN')
@@ -64,6 +141,7 @@ export class SqliteTranscriptStore implements TranscriptStoreApi {
   }
 
   async read(threadId: string): Promise<TranscriptEntry[]> {
+    this.flush()
     if (this.stateDb.locked) return []
     const rows = this.db
       .prepare('SELECT payload FROM transcript_entries WHERE thread_id = ? ORDER BY seq')
@@ -96,6 +174,7 @@ export class SqliteTranscriptStore implements TranscriptStoreApi {
     reducerVersion: number,
     forceFull?: boolean,
   ): Promise<ReadTranscriptResult> {
+    this.flush()
     if (this.stateDb.locked) return { snapshot: null, tail: [], lastSeq: 0 }
     const row = this.db
       .prepare('SELECT reducer_version, last_seq, state FROM thread_snapshots WHERE thread_id = ?')
@@ -140,6 +219,7 @@ export class SqliteTranscriptStore implements TranscriptStoreApi {
    * (an older read racing a newer stored snapshot must not clobber it).
    */
   async putSnapshot(args: ThreadSnapshotPutArgs): Promise<void> {
+    this.flush()
     if (this.stateDb.locked) return
     if (!args.state || args.lastSeq < 0) return
     try {
@@ -162,6 +242,7 @@ export class SqliteTranscriptStore implements TranscriptStoreApi {
   }
 
   async delete(threadId: string): Promise<void> {
+    this.flush()
     if (this.stateDb.locked) return
     try {
       // Usually already gone: the metadata delete cascades entries AND prose.
@@ -177,6 +258,7 @@ export class SqliteTranscriptStore implements TranscriptStoreApi {
 
   /** Whether a Thread already has entries — the importer's per-file skip gate. */
   hasEntries(threadId: string): boolean {
+    this.flush()
     if (this.stateDb.locked) return false
     const row = this.db
       .prepare('SELECT 1 AS one FROM transcript_entries WHERE thread_id = ? LIMIT 1')
