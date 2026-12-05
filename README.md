@@ -197,10 +197,14 @@ docs/vendor         upstream vibe-mistro docs, unmodified
 
 ## Status
 
-**1.2.0 shipped.** The Prism waves (theme, vial, model picker, motion, split view) are done. The
+**1.3.0 shipped.** The Prism waves (theme, vial, model picker, motion, split view) are done. The
 1.1.0 liquid-glass pass rebuilt the new-chat screen — the Mistral mark in glass, a time-of-day
 greeting, and a composer that starts a chat the moment the app opens — then carried the same
-material through the whole ui kit. 1.2.0 makes the context vial and the pixel companion a
-draggable, toggleable stage and splits the renderer bundle so the app opens faster. The app
-packages for all three platforms and self-updates on Windows and Linux. The wave specs live in
-[`docs/specs/`](docs/specs/).
+material through the whole ui kit. 1.2.0 made the context vial and the pixel companion a
+draggable, toggleable stage and split the renderer bundle so the app opens faster. 1.3.0 turns
+that cold open into the session stage: New chat lands on the greeting screen with live host and
+project chips, the agent pre-warms behind it, and no Thread exists until the first prompt.
+Session hosts reach `ssh` machines — a remote agent over the same ACP transport, file I/O
+answered remotely — and Settings → Remote control serves a token-authed phone page over the LAN
+or your tailnet. The app packages for all three platforms and self-updates on Windows and Linux.
+The wave specs live in [`docs/specs/`](docs/specs/).
