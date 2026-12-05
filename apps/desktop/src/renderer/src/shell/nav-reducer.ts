@@ -23,6 +23,13 @@ export interface NavState {
    * the same conversation. Any `select-workspace` / `select-thread` (picking a
    * project or thread from the sidebar) resets it to `'conversation'`.
    *
+   * `'new-session'` (the session stage, docs/specs/session-stage.md) is the screen
+   * "New chat" routes to: the Workspace selection is KEPT (the screen composes its
+   * greeting + composer against that project) but the Thread selection is DROPPED —
+   * no Thread is minted until the first prompt is sent, so clicking New chat never
+   * leaves thread rows behind. The view closes like the others: any
+   * `select-thread` / `select-workspace` / `clear` returns to `'conversation'`.
+   *
    * `'bot-form'` is NOT the Bots BROWSING view ADR-0027 rules out (decision 4, as
    * amended by #447): there is no list column, no nav row, and no way to browse Bots
    * in it — it is a transient form the sidebar's ＋ (or a Bot's Edit) opens and
@@ -34,7 +41,7 @@ export interface NavState {
    * Bot does — name, schedule, time, zone, prompt, allowed commands — and nesting
    * that inside a five-field form makes a page nobody can scan.
    */
-  view: 'conversation' | 'settings' | 'skills' | 'bot-form' | 'routine-form'
+  view: 'conversation' | 'new-session' | 'settings' | 'skills' | 'bot-form' | 'routine-form'
   /**
    * WHICH Bot the form is for, when `view === 'bot-form'`; null otherwise.
    *
@@ -64,6 +71,7 @@ export interface NavState {
 export type NavAction =
   | { type: 'select-workspace'; workspaceId: string }
   | { type: 'select-thread'; workspaceId: string; threadId: string }
+  | { type: 'open-new-session' }
   | { type: 'open-settings' }
   | { type: 'close-settings' }
   | { type: 'open-skills' }
@@ -110,6 +118,15 @@ export function navReducer(state: NavState, action: NavAction): NavState {
         selectedThreadId: action.threadId,
         view: 'conversation',
       }
+    case 'open-new-session':
+      // The session stage (docs/specs/session-stage.md): New chat routes HERE, not
+      // to a minted draft — the Workspace stays selected (the screen composes
+      // against it) and the Thread selection is dropped, because no Thread is being
+      // looked at. Uniform with the other view-swaps: a referential no-op when
+      // already showing (a Thread selection can't survive here, so it's null in
+      // that check too), and the form payloads are dropped on the way in.
+      if (state.view === 'new-session' && state.selectedThreadId === null) return state
+      return { ...withoutBotForm(state), view: 'new-session', selectedThreadId: null }
     case 'open-settings':
       // Swap the outlet for the Settings page, PRESERVING the current selection.
       // Referential no-op when already in Settings (uniform with select-workspace).

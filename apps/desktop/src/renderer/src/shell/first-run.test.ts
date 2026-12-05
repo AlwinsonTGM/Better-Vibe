@@ -35,6 +35,18 @@ describe('firstRunState', () => {
     expect(firstRunState({ ...FOUND, vibeFound: false }, [])).toBe('needs-install')
   })
 
+  it('is idle when an SSH host is configured but no local Workspace exists yet', () => {
+    // Phase 2: the stage is the only surface with a host chip, so a remote-only user has
+    // to be able to reach it — the no-workspaces hero offers nothing but "Open project".
+    expect(firstRunState(FOUND, [], { hasSshHosts: true })).toBe('idle')
+    // ...and the flag cannot override a blocked toolchain.
+    expect(firstRunState({ ...FOUND, vibeAcpFound: false }, [], { hasSshHosts: true })).toBe(
+      'needs-install',
+    )
+    // Unchanged for everyone else (default false).
+    expect(firstRunState(FOUND, [])).toBe('no-workspaces')
+  })
+
   it('needs-install wins over no-workspaces (missing toolchain blocks regardless)', () => {
     expect(firstRunState({ ...FOUND, vibeAcpFound: false }, [])).toBe('needs-install')
   })

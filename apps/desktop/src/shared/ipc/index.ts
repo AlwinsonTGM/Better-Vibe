@@ -27,6 +27,7 @@ import { themeChannels } from './theme'
 import { botsChannels } from './bots'
 import { routinesChannels } from './routines'
 import { modelCatalogChannels } from './model-catalog'
+import { hostsChannels } from './hosts'
 
 /**
  * The one typed channel map. ONE exported object — the channel names are the wire
@@ -52,6 +53,7 @@ export const IPC = {
   ...botsChannels,
   ...routinesChannels,
   ...modelCatalogChannels,
+  ...hostsChannels,
 } as const
 
 export * from './core'
@@ -72,3 +74,4 @@ export * from './theme'
 export * from './bots'
 export * from './routines'
 export * from './model-catalog'
+export * from './hosts'

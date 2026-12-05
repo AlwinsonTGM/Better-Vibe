@@ -53,6 +53,16 @@ export class TranscriptBridge {
       sink: TranscriptSink | null
       /** Resolve a Thread id by ACP sessionId (the metadata store lookup). */
       resolveBySession: (sessionId: string | null) => string | null
+      /**
+       * Optional LIVE observer of every entry that reaches the sink — the
+       * remote-control mirror (session-stage phase 3). `tee` is the single
+       * chokepoint every conversation input crosses, so a subscriber here sees
+       * exactly what a later reopen would replay: prompts typed at the desk, the
+       * agent's streamed chunks, a turn's error. Observers must never throw and
+       * never gate the write; a null sink (or an observer-less bridge) changes
+       * nothing.
+       */
+      observe?: (threadId: string, entry: TranscriptEntry) => void
     },
   ) {}
 
@@ -97,5 +107,6 @@ export class TranscriptBridge {
   tee(threadId: string | null, entry: TranscriptEntry): void {
     if (!this.deps.sink || !threadId || this.tombstoned.has(threadId)) return
     void this.deps.sink.append(threadId, entry)
+    this.deps.observe?.(threadId, entry)
   }
 }

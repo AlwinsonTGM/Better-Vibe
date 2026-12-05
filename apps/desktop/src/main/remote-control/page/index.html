@@ -1,0 +1,728 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="dark" />
+    <meta name="referrer" content="no-referrer" />
+    <meta name="robots" content="noindex, nofollow" />
+    <title>Better-Vibe remote</title>
+    <style>
+      /* Obsidian Prism's dark quadrant, warmed: the app's near-black canvas
+         (#0e0e11) with the Warm family's clay accent (#d97757). One file, no build
+         step, no external font — a phone on a slow tailnet should paint in one
+         round trip. */
+      :root {
+        --canvas: #0e0e11;
+        --panel: #16161b;
+        --panel-soft: #1d1d24;
+        --border: #2a2a33;
+        --text: #ececf1;
+        --muted: #90909e;
+        --accent: #d97757;
+        --accent-dim: #7a4632;
+        --live: #d9a05b;
+        --alert: #e0574f;
+        --ok: #5fbf7f;
+      }
+
+      * {
+        box-sizing: border-box;
+        -webkit-tap-highlight-color: transparent;
+      }
+
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+      }
+
+      body {
+        display: flex;
+        flex-direction: column;
+        background: var(--canvas);
+        color: var(--text);
+        font: 15px/1.5 ui-sans-serif, -apple-system, 'Segoe UI', Roboto, system-ui, sans-serif;
+        padding: env(safe-area-inset-top) env(safe-area-inset-right)
+          env(safe-area-inset-bottom) env(safe-area-inset-left);
+        overscroll-behavior-y: contain;
+      }
+
+      header {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 14px 16px 10px;
+        border-bottom: 1px solid var(--border);
+        position: sticky;
+        top: 0;
+        background: color-mix(in srgb, var(--canvas) 92%, transparent);
+        backdrop-filter: blur(8px);
+        z-index: 2;
+      }
+
+      h1 {
+        font-size: 15px;
+        font-weight: 600;
+        margin: 0;
+        letter-spacing: -0.01em;
+      }
+
+      .dot {
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background: var(--muted);
+        flex: none;
+      }
+
+      .dot.live {
+        background: var(--ok);
+        box-shadow: 0 0 0 3px color-mix(in srgb, var(--ok) 18%, transparent);
+      }
+
+      .dot.alert {
+        background: var(--alert);
+        box-shadow: 0 0 0 3px color-mix(in srgb, var(--alert) 18%, transparent);
+        animation: pulse 1.4s ease-in-out infinite;
+      }
+
+      .dot.streaming {
+        background: var(--live);
+        animation: pulse 1.2s ease-in-out infinite;
+      }
+
+      @keyframes pulse {
+        0%,
+        100% {
+          opacity: 1;
+        }
+        50% {
+          opacity: 0.35;
+        }
+      }
+
+      .spacer {
+        flex: 1;
+      }
+
+      .muted {
+        color: var(--muted);
+        font-size: 12px;
+      }
+
+      main {
+        flex: 1;
+        overflow-y: auto;
+        -webkit-overflow-scrolling: touch;
+        padding: 12px 12px 24px;
+      }
+
+      .card {
+        background: var(--panel);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        margin-bottom: 10px;
+        overflow: hidden;
+      }
+
+      .card > h2 {
+        margin: 0;
+        padding: 11px 13px 8px;
+        font-size: 12px;
+        font-weight: 600;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+        color: var(--muted);
+      }
+
+      button {
+        font: inherit;
+        color: inherit;
+        background: none;
+        border: 0;
+        cursor: pointer;
+        text-align: left;
+      }
+
+      .thread {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        width: 100%;
+        padding: 12px 13px;
+        border-top: 1px solid var(--border);
+      }
+
+      .thread:first-of-type {
+        border-top: 0;
+      }
+
+      .thread:active {
+        background: var(--panel-soft);
+      }
+
+      .thread-title {
+        flex: 1;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .thread-state {
+        font-size: 11px;
+        color: var(--live);
+        flex: none;
+      }
+
+      .thread-state.alert {
+        color: var(--alert);
+      }
+
+      /* ── thread detail ─────────────────────────────────────────────────── */
+
+      .back {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        color: var(--accent);
+        font-size: 13px;
+        padding: 4px 2px;
+      }
+
+      .bubble {
+        margin: 0 0 10px;
+        padding: 10px 12px;
+        border-radius: 12px;
+        white-space: pre-wrap;
+        word-break: break-word;
+        max-width: 94%;
+      }
+
+      .bubble.user {
+        margin-left: auto;
+        background: var(--accent-dim);
+        color: #fbeee8;
+        border-bottom-right-radius: 4px;
+      }
+
+      .bubble.agent {
+        background: var(--panel);
+        border: 1px solid var(--border);
+        border-bottom-left-radius: 4px;
+      }
+
+      .notice {
+        margin: 0 0 10px;
+        padding: 8px 12px;
+        border-radius: 10px;
+        border: 1px solid color-mix(in srgb, var(--alert) 40%, var(--border));
+        background: color-mix(in srgb, var(--alert) 12%, var(--panel));
+        color: #f0c9c6;
+        font-size: 13px;
+      }
+
+      .composer {
+        display: flex;
+        gap: 8px;
+        padding: 10px 12px calc(10px + env(safe-area-inset-bottom));
+        border-top: 1px solid var(--border);
+        background: var(--panel);
+        position: sticky;
+        bottom: 0;
+      }
+
+      textarea {
+        flex: 1;
+        resize: none;
+        min-height: 42px;
+        max-height: 132px;
+        padding: 10px 12px;
+        border-radius: 10px;
+        border: 1px solid var(--border);
+        background: var(--canvas);
+        color: var(--text);
+        font: inherit;
+      }
+
+      textarea:focus {
+        outline: 2px solid var(--accent-dim);
+        outline-offset: -1px;
+      }
+
+      textarea:disabled {
+        opacity: 0.5;
+      }
+
+      .send {
+        flex: none;
+        align-self: flex-end;
+        padding: 10px 16px;
+        border-radius: 10px;
+        background: var(--accent);
+        color: #1b0f0a;
+        font-weight: 600;
+        font-size: 14px;
+      }
+
+      .send:disabled {
+        background: var(--panel-soft);
+        color: var(--muted);
+        cursor: default;
+      }
+
+      .banner {
+        margin: 0 0 12px;
+        padding: 9px 12px;
+        border-radius: 10px;
+        background: var(--panel-soft);
+        border: 1px solid var(--border);
+        font-size: 13px;
+        color: var(--muted);
+      }
+
+      .banner.warn {
+        border-color: color-mix(in srgb, var(--live) 45%, var(--border));
+        color: #e8c9a6;
+      }
+
+      .gate {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        padding: 16px;
+      }
+
+      .gate input {
+        padding: 11px 12px;
+        border-radius: 10px;
+        border: 1px solid var(--border);
+        background: var(--canvas);
+        color: var(--text);
+        font: inherit;
+      }
+
+      [hidden] {
+        display: none !important;
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <span id="conn-dot" class="dot" aria-hidden="true"></span>
+      <h1 id="conn-label">Connecting…</h1>
+      <span class="spacer"></span>
+      <span class="muted" id="version"></span>
+    </header>
+
+    <!-- No token in the URL: ask for one instead of failing silently. A saved
+         bookmark without `?token=` still lands here rather than on an error. -->
+    <section id="gate" class="gate" hidden>
+      <p class="muted" style="margin: 0">
+        Paste the token from Settings → Remote control on your computer.
+      </p>
+      <input id="gate-input" type="password" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="token" />
+      <button id="gate-submit" class="send" type="button">Use token</button>
+      <p class="muted" id="gate-error" role="alert"></p>
+    </section>
+
+    <main id="list-view">
+      <p id="reconnect-banner" class="banner warn" hidden>Reconnecting…</p>
+      <div id="workspaces"></div>
+      <p id="empty" class="muted" style="padding: 8px 4px" hidden>
+        No sessions yet. Start one on your computer and it appears here.
+      </p>
+    </main>
+
+    <main id="thread-view" hidden>
+      <button id="thread-back" class="back" type="button">← Sessions</button>
+      <h2 id="thread-title" style="font-size: 16px; margin: 6px 2px 12px"></h2>
+      <div id="transcript"></div>
+      <p id="thread-hint" class="banner" hidden></p>
+    </main>
+
+    <div class="composer" id="composer" hidden>
+      <textarea
+        id="prompt"
+        rows="1"
+        placeholder="Send a prompt…"
+        autocapitalize="sentences"
+        spellcheck="true"
+      ></textarea>
+      <button id="send" class="send" type="button" disabled>Send</button>
+    </div>
+
+    <script>
+      'use strict'
+
+      /*
+       * The phone page (session-stage phase 3). Vanilla JS, one file, no build step
+       * — it ships inside the main bundle (the server inlines it) so it can never
+       * drift from the app version it is served by.
+       *
+       * Two safety rules, both deliberate:
+       *  1. Agent-authored text reaches the DOM ONLY through `textContent`. There
+       *     is no `innerHTML` in this file except for the constant markup below,
+       *     so a transcript cannot script the page.
+       *  2. The token lives in `sessionStorage`, never `localStorage`: closing the
+       *     tab forgets it, which is the right default for a shared phone.
+       *
+       * Transport: one WebSocket for pushes and for sending; `/transcript` over
+       * plain HTTP to seed a thread's history when it is opened (that read is the
+       * one thing a socket subscription cannot replay).
+       */
+
+      var TOKEN_KEY = 'better-vibe-remote-token'
+      var MAX_PROMPT = 8000
+
+      var token = readToken()
+      var socket = null
+      var reconnectDelay = 1000
+      var reconnectTimer = null
+      var workspaces = []
+      var openThreadId = null
+      var threadItems = []
+
+      var els = {
+        dot: document.getElementById('conn-dot'),
+        label: document.getElementById('conn-label'),
+        version: document.getElementById('version'),
+        gate: document.getElementById('gate'),
+        gateInput: document.getElementById('gate-input'),
+        gateSubmit: document.getElementById('gate-submit'),
+        gateError: document.getElementById('gate-error'),
+        listView: document.getElementById('list-view'),
+        threadView: document.getElementById('thread-view'),
+        workspaces: document.getElementById('workspaces'),
+        empty: document.getElementById('empty'),
+        banner: document.getElementById('reconnect-banner'),
+        threadBack: document.getElementById('thread-back'),
+        threadTitle: document.getElementById('thread-title'),
+        transcript: document.getElementById('transcript'),
+        threadHint: document.getElementById('thread-hint'),
+        composer: document.getElementById('composer'),
+        prompt: document.getElementById('prompt'),
+        send: document.getElementById('send')
+      }
+
+      function readToken() {
+        var fromQuery = new URLSearchParams(window.location.search).get('token')
+        if (fromQuery) {
+          try {
+            sessionStorage.setItem(TOKEN_KEY, fromQuery)
+          } catch (error) {
+            /* private mode: keep the in-memory token only */
+          }
+          return fromQuery
+        }
+        try {
+          return sessionStorage.getItem(TOKEN_KEY) || ''
+        } catch (error) {
+          return ''
+        }
+      }
+
+      function setState(state) {
+        els.dot.className = 'dot ' + state
+        els.label.textContent =
+          state === 'live' ? 'Live' : state === 'alert' ? 'Needs you' : 'Reconnecting…'
+        els.banner.hidden = state !== 'reconnecting'
+      }
+
+      function wsUrl() {
+        var scheme = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
+        return scheme + '//' + window.location.host + '/ws?token=' + encodeURIComponent(token)
+      }
+
+      function connect() {
+        if (!token) {
+          els.gate.hidden = false
+          els.listView.hidden = true
+          setState('reconnecting')
+          return
+        }
+        els.gate.hidden = true
+        els.listView.hidden = false
+        reconnectTimer = null
+        try {
+          socket = new WebSocket(wsUrl())
+        } catch (error) {
+          scheduleReconnect()
+          return
+        }
+        socket.addEventListener('open', function () {
+          reconnectDelay = 1000
+          setState('live')
+        })
+        socket.addEventListener('message', function (event) {
+          var message
+          try {
+            message = JSON.parse(event.data)
+          } catch (error) {
+            return
+          }
+          handle(message)
+        })
+        socket.addEventListener('close', function () {
+          socket = null
+          setState('reconnecting')
+          scheduleReconnect()
+        })
+        socket.addEventListener('error', function () {
+          setState('reconnecting')
+        })
+      }
+
+      function scheduleReconnect() {
+        if (reconnectTimer !== null) return
+        reconnectTimer = window.setTimeout(function () {
+          reconnectTimer = null
+          connect()
+        }, reconnectDelay)
+        // Cap at 8s: a phone coming back onto Wi-Fi should recover quickly without
+        // hammering a desktop that is asleep.
+        reconnectDelay = Math.min(reconnectDelay * 2, 8000)
+      }
+
+      function handle(message) {
+        if (message.type === 'hello') {
+          els.version.textContent = message.version ? 'v' + message.version : ''
+          workspaces = message.workspaces || []
+          renderWorkspaces()
+          if (openThreadId) renderThreadHeader()
+          return
+        }
+        if (message.type === 'status') {
+          applyStatus(message.threadId, message.streaming, message.needsAttention)
+          return
+        }
+        if (message.type === 'transcript') {
+          if (message.threadId !== openThreadId) return
+          upsertItem(message.item)
+          return
+        }
+        if (message.type === 'sent') {
+          els.send.disabled = false
+          return
+        }
+        if (message.type === 'error') {
+          els.send.disabled = false
+          showHint(message.message || 'Something went wrong.')
+          return
+        }
+      }
+
+      function applyStatus(threadId, streaming, needsAttention) {
+        for (var w = 0; w < workspaces.length; w += 1) {
+          var threads = workspaces[w].threads || []
+          for (var t = 0; t < threads.length; t += 1) {
+            if (threads[t].id !== threadId) continue
+            threads[t].streaming = streaming
+            threads[t].needsAttention = needsAttention
+          }
+        }
+        renderWorkspaces()
+        if (threadId === openThreadId) renderThreadHeader()
+      }
+
+      function threadOf(threadId) {
+        for (var w = 0; w < workspaces.length; w += 1) {
+          var threads = workspaces[w].threads || []
+          for (var t = 0; t < threads.length; t += 1) {
+            if (threads[t].id === threadId) return threads[t]
+          }
+        }
+        return null
+      }
+
+      function renderWorkspaces() {
+        els.workspaces.textContent = ''
+        var total = 0
+        for (var w = 0; w < workspaces.length; w += 1) {
+          var workspace = workspaces[w]
+          var threads = workspace.threads || []
+          if (threads.length === 0) continue
+          total += threads.length
+          var card = document.createElement('section')
+          card.className = 'card'
+          var heading = document.createElement('h2')
+          heading.textContent = workspace.displayName
+          card.appendChild(heading)
+          for (var t = 0; t < threads.length; t += 1) {
+            card.appendChild(threadRow(threads[t]))
+          }
+          els.workspaces.appendChild(card)
+        }
+        els.empty.hidden = total > 0
+      }
+
+      function threadRow(thread) {
+        var row = document.createElement('button')
+        row.type = 'button'
+        row.className = 'thread'
+
+        var dot = document.createElement('span')
+        dot.className = 'dot' + (thread.needsAttention ? ' alert' : thread.streaming ? ' streaming' : ' live')
+        row.appendChild(dot)
+
+        var title = document.createElement('span')
+        title.className = 'thread-title'
+        title.textContent = thread.title || 'Untitled session'
+        row.appendChild(title)
+
+        if (thread.needsAttention || thread.streaming) {
+          var state = document.createElement('span')
+          state.className = 'thread-state' + (thread.needsAttention ? ' alert' : '')
+          state.textContent = thread.needsAttention ? 'needs you' : 'working'
+          row.appendChild(state)
+        }
+
+        row.addEventListener('click', function () {
+          openThread(thread.id)
+        })
+        return row
+      }
+
+      function openThread(threadId) {
+        openThreadId = threadId
+        threadItems = []
+        els.transcript.textContent = ''
+        els.listView.hidden = true
+        els.threadView.hidden = false
+        els.composer.hidden = false
+        els.threadHint.hidden = true
+        renderThreadHeader()
+        window.scrollTo(0, 0)
+        fetchTranscript(threadId)
+      }
+
+      function closeThread() {
+        openThreadId = null
+        threadItems = []
+        els.threadView.hidden = true
+        els.composer.hidden = true
+        els.listView.hidden = false
+        renderWorkspaces()
+      }
+
+      function renderThreadHeader() {
+        var thread = threadOf(openThreadId)
+        els.threadTitle.textContent = (thread && thread.title) || 'Untitled session'
+        var needs = thread && thread.needsAttention
+        if (needs) showHint('The agent is waiting on you at the desktop (a permission request).')
+      }
+
+      function showHint(text) {
+        els.threadHint.textContent = text
+        els.threadHint.hidden = false
+      }
+
+      function fetchTranscript(threadId) {
+        fetch('/transcript?threadId=' + encodeURIComponent(threadId), {
+          headers: { Authorization: 'Bearer ' + token },
+          cache: 'no-store'
+        })
+          .then(function (response) {
+            if (!response.ok) throw new Error('HTTP ' + response.status)
+            return response.json()
+          })
+          .then(function (body) {
+            if (threadId !== openThreadId) return
+            var items = body.items || []
+            for (var i = 0; i < items.length; i += 1) upsertItem(items[i])
+          })
+          .catch(function () {
+            showHint('Could not load this session’s history.')
+          })
+      }
+
+      function upsertItem(item) {
+        if (!item || typeof item.text !== 'string') return
+        var existing = null
+        for (var i = 0; i < threadItems.length; i += 1) {
+          if (threadItems[i].id === item.id) existing = threadItems[i]
+        }
+        if (existing) {
+          // A streamed reply arrives as many chunks under one item id: append to
+          // the same bubble, exactly like the desktop reducer does.
+          existing.text += item.text
+          var bubble = els.transcript.querySelector('[data-item="' + cssEscape(item.id) + '"]')
+          if (bubble) bubble.textContent = existing.text
+          scrollToEnd()
+          return
+        }
+        threadItems.push({ id: item.id, role: item.role, text: item.text })
+        var node = document.createElement('p')
+        node.className = 'bubble ' + (item.role === 'user' ? 'user' : 'agent')
+        node.setAttribute('data-item', item.id)
+        node.textContent = item.text
+        els.transcript.appendChild(node)
+        scrollToEnd()
+      }
+
+      function cssEscape(value) {
+        return String(value).replace(/["\\]/g, '\\$&')
+      }
+
+      function scrollToEnd() {
+        var nearBottom =
+          window.innerHeight + window.scrollY >= document.body.scrollHeight - 120
+        if (nearBottom) window.scrollTo(0, document.body.scrollHeight)
+      }
+
+      function send() {
+        var text = els.prompt.value.trim()
+        if (!text) return
+        if (!socket || socket.readyState !== 1) {
+          showHint('Not connected — reconnecting…')
+          return
+        }
+        if (text.length > MAX_PROMPT) {
+          showHint('That prompt is too long.')
+          return
+        }
+        socket.send(JSON.stringify({ type: 'send', threadId: openThreadId, text: text }))
+        els.prompt.value = ''
+        els.send.disabled = true
+        els.threadHint.hidden = true
+      }
+
+      els.gateSubmit.addEventListener('click', function () {
+        var candidate = els.gateInput.value.trim()
+        if (!candidate) {
+          els.gateError.textContent = 'A token is required.'
+          return
+        }
+        try {
+          sessionStorage.setItem(TOKEN_KEY, candidate)
+        } catch (error) {
+          /* private mode: the in-memory value below is still used */
+        }
+        token = candidate
+        els.gateError.textContent = ''
+        connect()
+      })
+
+      els.threadBack.addEventListener('click', closeThread)
+      els.send.addEventListener('click', send)
+      els.prompt.addEventListener('input', function () {
+        els.send.disabled = els.prompt.value.trim().length === 0
+        els.prompt.style.height = 'auto'
+        els.prompt.style.height = Math.min(els.prompt.scrollHeight, 132) + 'px'
+      })
+      els.prompt.addEventListener('keydown', function (event) {
+        // Enter sends on a hardware keyboard; Shift+Enter is a newline. On a phone
+        // the soft keyboard's return key inserts a newline, which is what people
+        // expect from a multi-line field.
+        if (event.key === 'Enter' && !event.shiftKey) {
+          event.preventDefault()
+          send()
+        }
+      })
+
+      setState('reconnecting')
+      connect()
+    </script>
+  </body>
+</html>

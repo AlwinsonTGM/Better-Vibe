@@ -110,6 +110,10 @@ import {
   type ChromeBranchArgs,
   type ChromeBranchResult,
   type ChromeWindowState,
+  type HostProbeResult,
+  type SshHostInput,
+  type SshHostRecord,
+  type RemoteControlStatus,
 } from '../shared/ipc'
 
 /**
@@ -141,6 +145,13 @@ const api = {
   setThemePalette: (args: SetThemePaletteArgs): Promise<ThemeState> =>
     ipcRenderer.invoke(IPC.themePalette, args),
   themeReady: (): void => ipcRenderer.send(IPC.themeReady),
+  // Remote control (session-stage phase 3): the Settings card reads the listener's
+  // state and flips it. Both resolve with the CONFIRMED state — a failed bind comes
+  // back as `error` with `enabled: false`, which is exactly what the card shows.
+  remoteControlStatus: (): Promise<RemoteControlStatus> =>
+    ipcRenderer.invoke(IPC.remoteControlStatus),
+  remoteControlSetEnabled: (enabled: boolean): Promise<RemoteControlStatus> =>
+    ipcRenderer.invoke(IPC.remoteControlSetEnabled, enabled),
   // Window chrome (v2, V1): with the OS frame gone these three commands are how the
   // custom bar moves/closes the window, and `windowState` is the maximize state its
   // control glyph renders from. Send-only (the bar must not wait on a paint) plus one
@@ -196,6 +207,14 @@ const api = {
   skillsList: (args: SkillsListArgs): Promise<SkillsListResult> =>
     ipcRenderer.invoke(IPC.skillsList, args),
   modelCatalogList: (): Promise<ModelCatalogListResult> => ipcRenderer.invoke(IPC.modelCatalogList),
+  // SSH session hosts (docs/specs/session-stage.md, phase 2). `hostsAdd` REJECTS on
+  // invalid input and the add-form renders the message inline; `hostsProbe` always
+  // resolves (a probe is a diagnostic). Neither is on any automatic path — the probe
+  // only runs from "Test connection".
+  hostsList: (): Promise<SshHostRecord[]> => ipcRenderer.invoke(IPC.hostsList),
+  hostsAdd: (input: SshHostInput): Promise<SshHostRecord> => ipcRenderer.invoke(IPC.hostsAdd, input),
+  hostsRemove: (id: string): Promise<boolean> => ipcRenderer.invoke(IPC.hostsRemove, id),
+  hostsProbe: (id: string): Promise<HostProbeResult> => ipcRenderer.invoke(IPC.hostsProbe, id),
   skillsReveal: (args: SkillsRevealArgs): Promise<void> =>
     ipcRenderer.invoke(IPC.skillsReveal, args),
   skillsRead: (args: SkillsReadArgs): Promise<SkillsReadResult> =>
