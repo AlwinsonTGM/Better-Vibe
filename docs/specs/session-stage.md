@@ -12,8 +12,10 @@ see "Adopted from the official app" below.
 1. **The new-session screen** — the first-open / "New chat" surface, rebuilt onto the
    official Vibe Desktop's home pattern: the greeting line *"{Evening}, let's start a
    [local session] in [Project] ×"* where both chips are live controls (session-host
-   menu, project menu), a composer whose bottom row carries the project chip, the model
-   dropdown, and send — and none of the old `⏎ starts a live thread…` hint text.
+   menu, project menu), and the SESSION BAR'S OWN COMPOSER (conversation/Composer.tsx
+   — the permission Mode picker, the model dropdown, reasoning effort, image
+   attach/paste/drag, and send) instead of a hero lookalike — and none of the old
+   `⏎ starts a live thread…` hint text.
 2. **New chat leads here** — the sidebar's New chat (and the chrome bar's) routes to the
    new-session screen instead of minting a draft Thread. A Thread is only minted when
    the first prompt is sent (the existing first-prompt seam), so clicking New chat
@@ -43,7 +45,10 @@ see "Adopted from the official app" below.
 - Project selector: `select_project` — "Select project"; clearing the chip surfaces
   `required_to_start_session` ("Select or create a project to start a session.").
 - Model selector: `model_selector` — aria "Select model", grouped Default / Models /
-  Preview. We reuse our existing `ModelDropdown` against the Workspace's pick store.
+  Preview. On the stage it rides inside `AgentControls` (the session bar's own
+  controls row): a pick caches against the stage's pending thread id and applies
+  when the first prompt mints and binds it — the draft-config seam, not a
+  stage-specific store.
 - The official composer shows **no** hint line under the card. Ours is deleted.
 - Official 1.8.0 features NOT yet adopted (candidate follow-ups): scheduled loops,
   the unified New tab panel (`Cmd/Ctrl+T`), session forking, the files-panel audio
