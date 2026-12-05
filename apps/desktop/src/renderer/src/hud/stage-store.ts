@@ -1,51 +1,41 @@
 import { useSyncExternalStore } from 'react'
 
 /**
- * Context stage placement store — where the vial + companion HUD floats (V5, prism-v2).
+ * Context stage collapse store — whether the vial + companion HUD shows the big
+ * tube or the compact one-line reading (V5, prism-v2).
  *
- * The stage is the vial and the pixel companion as ONE draggable unit: docked (the
- * default) it sits in the flow above the Composer exactly where the two always did;
- * dragged, it becomes a fixed-position glass panel and the placement persists. The
- * collapse toggle (on the stage itself) swaps the big tube for a compact one-line
- * reading, so the big context display is the user's call, per pane.
+ * The stage is the vial and the pixel companion as ONE unit, docked in the flow
+ * above the Composer exactly where the two always lived. The floating placement
+ * (drag-to-undock, per-slot persisted spot) shipped in V5 and was removed: it
+ * restored offscreen on smaller viewports, its body portal stayed over the
+ * new-session screen after its conversation hid, and its pin could land where
+ * no pointer could reach. The collapse toggle stays, per pane slot.
  *
- * Same shape as the companion species store (`companions/companions-store.ts`): a pure
- * read/write pair over an INJECTED storage seam (tests pass a fake; render code passes
- * `window.localStorage`), plus the live subscribed value the stage reads. One refinement
- * the species never needed: the placement is PER SLOT, because split view mounts two
- * conversations (and the side panel a third) — a single shared placement would stack
- * two floating stages on the same spot.
+ * Same shape as the companion species store (`companions/companions-store.ts`): a
+ * pure read/write pair over an INJECTED storage seam (tests pass a fake; render
+ * code passes `window.localStorage`), plus the live subscribed value the stage
+ * reads. Per SLOT, because split view mounts two conversations (and the side
+ * panel a third).
  */
 
 /**
  * Which conversation column a stage belongs to. `0`/`1` are the split-view slots
  * (`ConnectedWorkspace`'s panes, left to right); `'side'` is the side-thread panel.
- * Never a thread id: a slot's placement should survive switching threads in place.
+ * Never a thread id: a slot's choice should survive switching threads in place.
  */
 export type StageSlot = 0 | 1 | 'side'
 
-/** A floating placement: the fixed-position top-left corner, in CSS px. */
-export interface StagePlacement {
-  x: number
-  y: number
-}
-
 /** The whole persisted state of one slot's stage. */
 export interface StageState {
-  /** `null` = docked above the Composer (the default, and what double-dragging returns to). */
-  placement: StagePlacement | null
   /** Whether the big tube is collapsed to the compact reading. */
   collapsed: boolean
 }
 
-/** Docked and expanded — what a fresh install and a tampered key both fall back to. */
-export const STAGE_DEFAULT: StageState = { placement: null, collapsed: false }
+/** Expanded — what a fresh install, a tampered key, and a legacy floating record all fall back to. */
+export const STAGE_DEFAULT: StageState = { collapsed: false }
 
 /** The prefix every slot's key hangs off. */
 export const STAGE_STORAGE_PREFIX = 'better-vibe:context-stage:v1:'
-
-/** How many px of the stage always stay on screen when clamping. */
-export const STAGE_EDGE_MARGIN = 8
 
 /** The slice of the Web Storage API we depend on — `window.localStorage` satisfies it. */
 export interface StageStorage {
@@ -58,52 +48,16 @@ export function stageStorageKey(slot: StageSlot): string {
   return `${STAGE_STORAGE_PREFIX}${slot}`
 }
 
-/** A finite non-negative pair is a placement; anything else is not. */
-function isStagePlacement(value: unknown): value is StagePlacement {
-  if (typeof value !== 'object' || value === null) return false
-  const { x, y } = value as Record<string, unknown>
-  return typeof x === 'number' && Number.isFinite(x) && typeof y === 'number' && Number.isFinite(y)
-}
-
 /** A stored value parsed to a stage state, defaulting on anything malformed. */
 export function parseStageState(raw: string | null): StageState {
   if (!raw) return STAGE_DEFAULT
   try {
     const value = JSON.parse(raw) as Record<string, unknown>
-    const placement = value.placement
-    return {
-      placement: isStagePlacement(placement) ? { x: placement.x, y: placement.y } : null,
-      collapsed: value.collapsed === true,
-    }
+    // `placement` is the retired floating record; still-persisted old payloads
+    // keep their `collapsed` and drop the rest.
+    return { collapsed: value.collapsed === true }
   } catch {
     return STAGE_DEFAULT
-  }
-}
-
-/** A viewport and the stage's own box, as the clamp needs them. */
-export interface StageBounds {
-  viewportWidth: number
-  viewportHeight: number
-  stageWidth: number
-  stageHeight: number
-}
-
-/**
- * Keep a floating stage fully on screen: every edge at least `STAGE_EDGE_MARGIN` inside
- * the viewport. The viewport can shrink (window resize) or grow under a restored
- * placement, so this runs on read-back, on commit, and on resize — a placement that
- * walked off screen is pulled back, never lost.
- */
-export function clampStagePlacement(
-  placement: StagePlacement,
-  bounds: StageBounds,
-): StagePlacement {
-  const { viewportWidth, viewportHeight, stageWidth, stageHeight } = bounds
-  const maxX = Math.max(STAGE_EDGE_MARGIN, viewportWidth - stageWidth - STAGE_EDGE_MARGIN)
-  const maxY = Math.max(STAGE_EDGE_MARGIN, viewportHeight - stageHeight - STAGE_EDGE_MARGIN)
-  return {
-    x: Math.min(Math.max(placement.x, STAGE_EDGE_MARGIN), maxX),
-    y: Math.min(Math.max(placement.y, STAGE_EDGE_MARGIN), maxY),
   }
 }
 
@@ -118,7 +72,7 @@ export function readStageState(storage: StageStorage | null, slot: StageSlot): S
   }
 }
 
-/** Persist one slot's state; best-effort so a storage failure never blocks a drag. */
+/** Persist one slot's state; best-effort so a storage failure never blocks a toggle. */
 export function writeStageState(storage: StageStorage | null, slot: StageSlot, state: StageState): void {
   if (!storage) return
   try {

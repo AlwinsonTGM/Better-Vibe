@@ -1,27 +1,25 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   STAGE_DEFAULT,
-  STAGE_EDGE_MARGIN,
   STAGE_STORAGE_PREFIX,
-  clampStagePlacement,
   parseStageState,
   readStageState,
   setStageState,
   stageStorageKey,
   subscribeStageState,
   writeStageState,
-  type StageBounds,
   type StageSlot,
   type StageState,
   type StageStorage,
 } from './stage-store'
 
 /**
- * The context stage placement: renderer-only display state over an injected storage seam,
- * one record PER SLOT (split view mounts two conversations — a shared placement would stack
- * two floating stages on the same spot). The tests cover the docked default, the parse's
- * tolerance of absent/tampered/truncated payloads, the clamp that keeps a floating stage on
- * screen across window resizes, and the live per-slot round trip the stage itself relies on.
+ * The context stage collapse: renderer-only display state over an injected storage seam,
+ * one record PER SLOT (split view mounts two conversations — a shared record would let
+ * one pane's collapse flip the other's reading). The tests cover the expanded default,
+ * the parse's tolerance of absent/tampered/truncated payloads (including the retired
+ * floating `placement` field, which must not resurrect a floating stage), and the live
+ * per-slot round trip the stage itself relies on.
  */
 
 function fakeStorage(seed: Record<string, string> = {}): StageStorage & { map: Map<string, string> } {
@@ -41,47 +39,37 @@ beforeEach(() => {
 })
 
 describe('stage-store', () => {
-  it('keys one record per slot, so split view never shares a placement', () => {
+  it('keys one record per slot, so split view never shares a collapse', () => {
     expect(stageStorageKey(0)).toBe(`${STAGE_STORAGE_PREFIX}0`)
     expect(stageStorageKey(1)).toBe(`${STAGE_STORAGE_PREFIX}1`)
     expect(stageStorageKey('side')).toBe(`${STAGE_STORAGE_PREFIX}side`)
   })
 
-  it('defaults to docked and expanded when the key is absent', () => {
+  it('defaults to expanded when the key is absent', () => {
     expect(readStageState(fakeStorage(), 0)).toEqual(STAGE_DEFAULT)
     expect(parseStageState(null)).toEqual(STAGE_DEFAULT)
   })
 
-  it('round-trips a floating, collapsed stage through the storage seam', () => {
-    const state: StageState = { placement: { x: 240, y: 96 }, collapsed: true }
+  it('round-trips a collapsed stage through the storage seam', () => {
+    const state: StageState = { collapsed: true }
     const storage = fakeStorage()
     writeStageState(storage, 1, state)
     expect(readStageState(storage, 1)).toEqual(state)
   })
 
-  it('falls back to docked on a tampered payload, keeping the parse on the read path', () => {
+  it('drops the retired floating placement but keeps the collapse it rode with', () => {
+    const legacy = JSON.stringify({ placement: { x: 240, y: 96 }, collapsed: true })
+    expect(parseStageState(legacy)).toEqual({ collapsed: true })
+    const docked = JSON.stringify({ placement: null, collapsed: false })
+    expect(parseStageState(docked)).toEqual(STAGE_DEFAULT)
+  })
+
+  it('falls back to expanded on a tampered payload, keeping the parse on the read path', () => {
     const key = stageStorageKey(0)
-    for (const bad of ['', 'not json', '{"placement":"left"}', '{"placement":{"x":"left","y":2}}', '{"placement":{"x":null,"y":2}}', '{']) {
+    for (const bad of ['', 'not json', '{"collapsed":"yes"}', '[1,2]', '{']) {
       expect(parseStageState(bad)).toEqual(STAGE_DEFAULT)
       expect(readStageState(fakeStorage({ [key]: bad }), 0)).toEqual(STAGE_DEFAULT)
     }
-  })
-
-  it('treats a non-finite placement coordinate as docked rather than pinning the stage at Infinity', () => {
-    expect(parseStageState('{"placement":{"x":1e999,"y":2}}')).toEqual(STAGE_DEFAULT)
-    expect(parseStageState('{"collapsed":true}')).toEqual({ placement: null, collapsed: true })
-  })
-
-  it('clamps every edge inside the viewport with the margin kept', () => {
-    const bounds: StageBounds = { viewportWidth: 1000, viewportHeight: 800, stageWidth: 120, stageHeight: 200 }
-    expect(clampStagePlacement({ x: -500, y: -500 }, bounds)).toEqual({ x: STAGE_EDGE_MARGIN, y: STAGE_EDGE_MARGIN })
-    expect(clampStagePlacement({ x: 9999, y: 9999 }, bounds)).toEqual({ x: 872, y: 592 })
-    expect(clampStagePlacement({ x: 300, y: 300 }, bounds)).toEqual({ x: 300, y: 300 })
-  })
-
-  it('keeps at least the margin reachable when the viewport is smaller than the stage', () => {
-    const bounds: StageBounds = { viewportWidth: 60, viewportHeight: 40, stageWidth: 120, stageHeight: 200 }
-    expect(clampStagePlacement({ x: 300, y: 300 }, bounds)).toEqual({ x: STAGE_EDGE_MARGIN, y: STAGE_EDGE_MARGIN })
   })
 
   it('survives a throwing storage seam — reads default, writes swallow', () => {
@@ -95,24 +83,24 @@ describe('stage-store', () => {
     }
     const error = vi.spyOn(console, 'error').mockImplementation(() => {})
     expect(readStageState(throwing, 0)).toEqual(STAGE_DEFAULT)
-    expect(() => writeStageState(throwing, 0, { placement: { x: 1, y: 1 }, collapsed: true })).not.toThrow()
+    expect(() => writeStageState(throwing, 0, { collapsed: true })).not.toThrow()
     expect(readStageState(null, 'side')).toEqual(STAGE_DEFAULT)
     error.mockRestore()
   })
 
-  it('keeps the live round trip per slot — one slot drags, the other stays docked', () => {
+  it('keeps the live round trip per slot — one slot collapses, the other stays expanded', () => {
     const storage = fakeStorage()
     const seen: StageState[] = []
     const slot0 = subscribeStageState(0, () => seen.push(readStageState(storage, 0)))
     const slot1 = subscribeStageState(1, () => seen.push(readStageState(storage, 1)))
 
-    setStageState(storage, 0, { placement: { x: 40, y: 40 }, collapsed: false })
-    expect(readStageState(storage, 0)).toEqual({ placement: { x: 40, y: 40 }, collapsed: false })
+    setStageState(storage, 0, { collapsed: true })
+    expect(readStageState(storage, 0)).toEqual({ collapsed: true })
     expect(readStageState(storage, 1)).toEqual(STAGE_DEFAULT)
     expect(seen).toHaveLength(1)
 
-    setStageState(storage, 1, { placement: null, collapsed: true })
-    expect(readStageState(storage, 1)).toEqual({ placement: null, collapsed: true })
+    setStageState(storage, 1, { collapsed: true })
+    expect(readStageState(storage, 1)).toEqual({ collapsed: true })
     expect(seen).toHaveLength(2)
 
     slot0()
